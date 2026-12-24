@@ -12,7 +12,7 @@ A Jellyfin server plugin that lets users share a **single movie, episode, season
 - **Optional Passcode (PIN)**: Protect any share link with a PBKDF2-SHA256 hashed passcode before the session can be claimed.
 - **Optional Downloads**: Disabled by default; administrators can enable opt-in downloads per share.
 
-## Building
+## Building & Releasing
 
 Requires the **.NET 10 SDK** (matching Jellyfin 12.4.0 / `net10.0`).
 
@@ -27,13 +27,35 @@ The compiled plugin assembly will be output to:
 Jellyfin.Plugin.SingleShare/bin/Release/net10.0/Jellyfin.Plugin.SingleShare.dll
 ```
 
+### Automated Packaging & `manifest.json`
+
+`build.yaml` is the single source of truth for the plugin version, `targetAbi`, metadata, and changelog. Whenever you compile in `Release` configuration (`dotnet build -c Release`), MSBuild (`build/UpdateManifest.targets`) automatically:
+
+1. Syncs `<Version>`, `<AssemblyVersion>`, and `<FileVersion>` from `build.yaml` (overrideable with `-p:Version=x.y.z.w`).
+2. Packages `dist/SingleSessionShare_<version>.zip` containing the compiled plugin DLL(s) and `meta.json`.
+3. Computes the MD5 checksum of the `.zip` archive.
+4. Creates or updates `manifest.json` at the repository root (updating an existing version entry in place or prepending new versions in descending order while preserving older releases).
+
+To publish a new release:
+1. Update `version` and `changelog` in `build.yaml`.
+2. Run `dotnet build -c Release`.
+3. Commit the updated `build.yaml` and `manifest.json`, create a GitHub Release tagged `v<version>`, and upload `dist/SingleSessionShare_<version>.zip`.
+
+> To skip manifest generation on a Release build, pass `-p:UpdateManifest=false`. To force it on a Debug build, pass `-p:UpdateManifest=true`.
+
 ## Installing in Jellyfin
 
-1. Build the project in `Release` mode.
-2. Create a folder in your Jellyfin plugins directory (for example, `<jellyfin-data>/plugins/SingleSessionShare_1.0.0.0/`).
-3. Copy `Jellyfin.Plugin.SingleShare.dll` into that folder.
-4. Restart Jellyfin.
-5. Open **Dashboard → Plugins → Single Session Share** to configure defaults, and **Dashboard → Single Session Shares** to create and manage share links.
+### Option 1: Jellyfin Plugin Repository (Recommended)
+1. Open **Dashboard → Plugins → Repositories** and add:
+   `https://raw.githubusercontent.com/Mind-Crippling-Entertainment/mce-jellyfin-singleShare/master/manifest.json`
+2. Open **Catalog**, find **Single Session Share**, and install it.
+3. Restart Jellyfin.
+
+### Option 2: Manual Install
+1. Build the project in `Release` mode (or download `SingleSessionShare_<version>.zip` from Releases).
+2. Extract the archive into `<jellyfin-data>/plugins/SingleSessionShare_<version>/`.
+3. Restart Jellyfin.
+4. Open **Dashboard → Plugins → Single Session Share** to configure defaults, and **Dashboard → Single Session Shares** to create and manage share links.
 
 ## Endpoints
 

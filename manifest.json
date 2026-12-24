@@ -1,0 +1,20 @@
+[
+  {
+    "guid": "e7b4a8c2-9d31-4f6a-8e15-3c2a9b7d4e01",
+    "name": "Single Session Share",
+    "description": "Allows Jellyfin users to share a specific movie, episode, season, or series via a temporary single-session link without creating a full Jellyfin user account. The first viewer to open the link claims the exclusive session; other devices are rejected, and access automatically ends on expiration, idle timeout, or manual revocation.",
+    "overview": "Create single-session, login-free share links for a movie, episode, season, or series.",
+    "owner": "mce-jellyfin-singleShare",
+    "category": "General",
+    "versions": [
+      {
+        "version": "1.0.0.0",
+        "changelog": "Initial release of Single Session Share plugin.",
+        "targetAbi": "12.4.0.0",
+        "sourceUrl": "https://github.com/Mind-Crippling-Entertainment/mce-jellyfin-singleShare/releases/download/v1.0.0.0/SingleSessionShare_1.0.0.0.zip",
+        "checksum": "59396ab8251f8d62b9537e5d5442bc8d",
+        "timestamp": "2026-12-24T22:33:37Z"
+      }
+    ]
+  }
+]
