@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <meta name="robots" content="noindex, nofollow" />
+    <title>Jellyfin Single-Session Share</title>
+    <style>
+        :root {
+            --bg: #101014;
+            --surface: #181a20;
+            --surface-2: #22252e;
+            --border: rgba(255, 255, 255, 0.1);
+            --text: #f3f4f6;
+            --muted: #9ca3af;
+            --accent: #00a4dc;
+            --accent-hover: #00b8f5;
+            --danger: #dc2626;
+        }
+        * { box-sizing: border-box; }
+        body {
+            margin: 0;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            background: var(--bg);
+            color: var(--text);
+            min-height: 100vh;
+            display: flex;
+            flex-direction: column;
+        }
+        header {
+            display: flex;
+            align-items: center;
+            justify-content: space-between;
+            padding: 0.9rem 1.5rem;
+            background: rgba(16, 16, 20, 0.92);
+            border-bottom: 1px solid var(--border);
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        .brand {
+            display: flex;
+            align-items: center;
+            gap: 0.6rem;
+            font-weight: 700;
+            font-size: 1.05rem;
+        }
+        .brand-dot {
+            width: 10px;
+            height: 10px;
+            border-radius: 50%;
+            background: var(--accent);
+            box-shadow: 0 0 10px var(--accent);
+        }
+        .header-controls {
+            display: flex;
+            align-items: center;
+            gap: 0.75rem;
+            flex-wrap: wrap;
+        }
+        .pill {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            padding: 0.35rem 0.75rem;
+            border-radius: 999px;
+            font-size: 0.85rem;
+            color: var(--muted);
+        }
+        button, .btn-link {
+            appearance: none;
+            border: 1px solid transparent;
+            border-radius: 6px;
+            padding: 0.5rem 1rem;
+            font-size: 0.9rem;
+            font-weight: 600;
+            cursor: pointer;
+            text-decoration: none;
+            display: inline-flex;
+            align-items: center;
+            gap: 0.4rem;
+        }
+        .btn-primary {
+            background: var(--accent);
+            color: #fff;
+        }
+        .btn-primary:hover { background: var(--accent-hover); }
+        .btn-secondary {
+            background: var(--surface-2);
+            color: var(--text);
+            border-color: var(--border);
+        }
+        .btn-danger {
+            background: rgba(220, 38, 38, 0.16);
+            color: #fca5a5;
+            border-color: rgba(220, 38, 38, 0.4);
+        }
+        .btn-danger:hover { background: rgba(220, 38, 38, 0.3); }
+        main {
+            flex: 1;
+            width: 100%;
+            max-width: 1200px;
+            margin: 0 auto;
+            padding: 1.5rem;
+        }
+        .center-card {
+            max-width: 460px;
+            margin: 5rem auto;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 12px;
+            padding: 2rem;
+            text-align: center;
+        }
+        .center-card h2 { margin-top: 0; }
+        .center-card p { color: var(--muted); line-height: 1.5; }
+        .pin-input {
+            width: 100%;
+            padding: 0.75rem;
+            border-radius: 6px;
+            border: 1px solid var(--border);
+            background: var(--bg);
+            color: var(--text);
+            font-size: 1rem;
+            margin: 1rem 0;
+            text-align: center;
+            letter-spacing: 0.15em;
+        }
+        .player-shell {
+            background: #000;
+            border-radius: 10px;
+            overflow: hidden;
+            border: 1px solid var(--border);
+            box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
+        }
+        video {
+            width: 100%;
+            max-height: 72vh;
+            display: block;
+            background: #000;
+        }
+        .meta-section {
+            margin-top: 1.25rem;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1.25rem;
+        }
+        .meta-header {
+            display: flex;
+            justify-content: space-between;
+            align-items: flex-start;
+            gap: 1rem;
+            flex-wrap: wrap;
+        }
+        .meta-header h1 {
+            margin: 0;
+            font-size: 1.45rem;
+        }
+        .meta-sub {
+            color: var(--muted);
+            font-size: 0.9rem;
+            margin-top: 0.25rem;
+        }
+        .overview {
+            margin-top: 0.85rem;
+            color: #d1d5db;
+            line-height: 1.55;
+        }
+        .episodes-section {
+            margin-top: 1.5rem;
+            background: var(--surface);
+            border: 1px solid var(--border);
+            border-radius: 10px;
+            padding: 1.25rem;
+        }
+        .episodes-section h3 { margin-top: 0; }
+        .episode-grid {
+            display: grid;
+            grid-template-columns: repeat(auto-fill, minmax(260px, 1fr));
+            gap: 0.75rem;
+        }
+        .episode-card {
+            background: var(--surface-2);
+            border: 1px solid var(--border);
+            border-radius: 8px;
+            padding: 0.85rem;
+            cursor: pointer;
+            text-align: left;
+            color: var(--text);
+            transition: border-color 0.15s ease, background 0.15s ease;
+        }
+        .episode-card:hover { border-color: var(--accent); }
+        .episode-card.active {
+            border-color: var(--accent);
+            background: rgba(0, 164, 220, 0.14);
+        }
+        .episode-code {
+            font-size: 0.78rem;
+            color: var(--accent);
+            font-weight: 700;
+            text-transform: uppercase;
+        }
+        .episode-title {
+            font-weight: 600;
+            margin-top: 0.2rem;
+        }
+        .hidden { display: none !important; }
+    </style>
+</head>
+<body>
+    <header>
+        <div class="brand">
+            <span class="brand-dot"></span>
+            <span>Jellyfin Single-Session Share</span>
+        </div>
+        <div id="sessionControls" class="header-controls hidden">
+            <span id="countdownPill" class="pill">Session active</span>
+            <a id="downloadLink" class="btn-link btn-secondary hidden" href="#" download>Download</a>
+            <button id="endSessionBtn" type="button" class="btn-danger">End Session</button>
+        </div>
+    </header>
+
+    <main>
+        <!-- Loading State -->
+        <div id="loadingView" class="center-card">
+            <h2>Opening Share...</h2>
+            <p>Validating your exclusive single-session link.</p>
+        </div>
+
+        <!-- PIN Prompt -->
+        <div id="pinView" class="center-card hidden">
+            <h2>Passcode Required</h2>
+            <p>This single-session share is protected by a passcode. Entering it will lock this session to your browser.</p>
+            <form id="pinForm">
+                <input id="pinInput" class="pin-input" type="password" placeholder="Enter passcode" autocomplete="off" required />
+                <p id="pinError" style="color: #fca5a5; margin: 0 0 1rem 0;" class="hidden"></p>
+                <button type="submit" class="btn-primary" style="width: 100%; justify-content: center;">Unlock &amp; Start Watching</button>
+            </form>
+        </div>
+
+        <!-- Error / Blocked / Ended State -->
+        <div id="errorView" class="center-card hidden">
+            <h2 id="errorTitle">Share Unavailable</h2>
+            <p id="errorMessage"></p>
+        </div>
+
+        <!-- Player State -->
+        <div id="playerView" class="hidden">
+            <div class="player-shell">
+                <video id="videoPlayer" controls playsinline preload="metadata" crossorigin="use-credentials"></video>
+            </div>
+
+            <div class="meta-section">
+                <div class="meta-header">
+                    <div>
+                        <h1 id="mediaTitle"></h1>
+                        <div id="mediaSubtitle" class="meta-sub"></div>
+                    </div>
+                </div>
+                <p id="mediaOverview" class="overview"></p>
+            </div>
+
+            <div id="episodesSection" class="episodes-section hidden">
+                <h3>Episodes in this Share</h3>
+                <div id="episodeGrid" class="episode-grid"></div>
+            </div>
+        </div>
+    </main>
+
+    <script>
+        (function () {
+            const pathParts = window.location.pathname.split('/').filter(Boolean);
+            const token = decodeURIComponent(pathParts[pathParts.length - 1] || '');
+
+            const loadingView = document.getElementById('loadingView');
+            const pinView = document.getElementById('pinView');
+            const errorView = document.getElementById('errorView');
+            const playerView = document.getElementById('playerView');
+            const sessionControls = document.getElementById('sessionControls');
+            const videoPlayer = document.getElementById('videoPlayer');
+            const countdownPill = document.getElementById('countdownPill');
+            const downloadLink = document.getElementById('downloadLink');
+
+            let sharePayload = null;
+            let currentIndex = 0;
+            let effectiveExpiryMs = 0;
+            let heartbeatTimer = null;
+            let countdownTimer = null;
+
+            function showOnly(view) {
+                [loadingView, pinView, errorView, playerView].forEach(function (v) {
+                    v.classList.add('hidden');
+                });
+                view.classList.remove('hidden');
+            }
+
+            function showError(title, message) {
+                stopTimers();
+                videoPlayer.pause();
+                videoPlayer.removeAttribute('src');
+                videoPlayer.load();
+                sessionControls.classList.add('hidden');
+                document.getElementById('errorTitle').textContent = title;
+                document.getElementById('errorMessage').textContent = message;
+                showOnly(errorView);
+            }
+
+            function stopTimers() {
+                if (heartbeatTimer) { clearInterval(heartbeatTimer); heartbeatTimer = null; }
+                if (countdownTimer) { clearInterval(countdownTimer); countdownTimer = null; }
+            }
+
+            function formatDuration(ticks) {
+                if (!ticks) return '';
+                const totalMinutes = Math.round(ticks / 600000000);
+                const h = Math.floor(totalMinutes / 60);
+                const m = totalMinutes % 60;
+                return h > 0 ? (h + 'h ' + m + 'm') : (m + 'm');
+            }
+
+            function formatRemaining(ms) {
+                const sec = Math.max(0, Math.floor(ms / 1000));
+                const h = Math.floor(sec / 3600);
+                const m = Math.floor((sec % 3600) / 60);
+                const s = sec % 60;
+                if (h > 0) return h + 'h ' + m + 'm left';
+                if (m > 0) return m + 'm ' + s + 's left';
+                return s + 's left';
+            }
+
+            function updateCountdown() {
+                const diff = effectiveExpiryMs - Date.now();
+                if (diff <= 0) {
+                    showError('Session Expired', 'This single-session share has expired.');
+                    return;
+                }
+                countdownPill.textContent = 'Single session • ' + formatRemaining(diff);
+            }
+
+            function loadPlayableItem(index) {
+                if (!sharePayload || !sharePayload.items || !sharePayload.items[index]) return;
+                currentIndex = index;
+                const item = sharePayload.items[index];
+
+                // Clear old tracks
+                while (videoPlayer.firstChild) {
+                    videoPlayer.removeChild(videoPlayer.firstChild);
+                }
+
+                videoPlayer.src = item.streamUrl;
+                if (item.posterUrl || sharePayload.backdropUrl) {
+                    videoPlayer.poster = item.backdropUrl || sharePayload.backdropUrl || item.posterUrl || '';
+                }
+
+                if (item.subtitles && item.subtitles.length > 0) {
+                    item.subtitles.forEach(function (sub) {
+                        const track = document.createElement('track');
+                        track.kind = 'subtitles';
+                        track.label = sub.displayTitle || sub.language;
+                        track.srclang = sub.language || 'und';
+                        track.src = sub.url;
+                        if (sub.isDefault) track.default = true;
+                        videoPlayer.appendChild(track);
+                    });
+                }
+
+                const epPrefix = (item.seasonNumber != null && item.episodeNumber != null)
+                    ? ('S' + String(item.seasonNumber).padStart(2, '0') + 'E' + String(item.episodeNumber).padStart(2, '0') + ' · ')
+                    : '';
+                document.getElementById('mediaTitle').textContent = epPrefix + item.name;
+                document.title = item.name + ' - Jellyfin Share';
+
+                const subParts = [];
+                if (item.seriesName) subParts.push(item.seriesName);
+                if (item.productionYear) subParts.push(String(item.productionYear));
+                const dur = formatDuration(item.runTimeTicks);
+                if (dur) subParts.push(dur);
+                document.getElementById('mediaSubtitle').textContent = subParts.join(' • ');
+                document.getElementById('mediaOverview').textContent = item.overview || sharePayload.overview || '';
+
+                if (item.downloadUrl) {
+                    downloadLink.href = item.downloadUrl;
+                    downloadLink.classList.remove('hidden');
+                } else {
+                    downloadLink.classList.add('hidden');
+                }
+
+                document.querySelectorAll('.episode-card').forEach(function (card, idx) {
+                    card.classList.toggle('active', idx === index);
+                });
+
+                videoPlayer.load();
+            }
+
+            function renderEpisodes(items) {
+                const section = document.getElementById('episodesSection');
+                const grid = document.getElementById('episodeGrid');
+                if (!items || items.length <= 1) {
+                    section.classList.add('hidden');
+                    return;
+                }
+                section.classList.remove('hidden');
+                grid.innerHTML = '';
+                items.forEach(function (item, idx) {
+                    const btn = document.createElement('button');
+                    btn.type = 'button';
+                    btn.className = 'episode-card';
+                    const code = (item.seasonNumber != null && item.episodeNumber != null)
+                        ? ('Season ' + item.seasonNumber + ' · Episode ' + item.episodeNumber)
+                        : ('Video ' + (idx + 1));
+                    btn.innerHTML =
+                        '<div class="episode-code"></div>' +
+                        '<div class="episode-title"></div>';
+                    btn.querySelector('.episode-code').textContent = code;
+                    btn.querySelector('.episode-title').textContent = item.name;
+                    btn.addEventListener('click', function () {
+                        loadPlayableItem(idx);
+                        videoPlayer.play().catch(function () {});
+                    });
+                    grid.appendChild(btn);
+                });
+            }
+
+            function startHeartbeat() {
+                stopTimers();
+                updateCountdown();
+                countdownTimer = setInterval(updateCountdown, 1000);
+                heartbeatTimer = setInterval(function () {
+                    fetch('/SingleShare/Guest/' + encodeURIComponent(token) + '/Status', {
+                        method: 'GET',
+                        credentials: 'same-origin'
+                    }).then(async function (res) {
+                        if (!res.ok) {
+                            const data = await res.json().catch(function () { return {}; });
+                            showError('Session Ended', data.error || 'Your session is no longer active.');
+                            return;
+                        }
+                        const data = await res.json();
+                        effectiveExpiryMs = new Date(data.effectiveExpiresAtUtc).getTime();
+                    }).catch(function () {});
+                }, 60000);
+            }
+
+            function claimShare(pin) {
+                fetch('/SingleShare/Guest/' + encodeURIComponent(token) + '/Claim', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ pin: pin || null })
+                }).then(async function (res) {
+                    const data = await res.json().catch(function () { return {}; });
+                    if (!res.ok) {
+                        if (data.code === 'PinRequired') {
+                            document.getElementById('pinError').classList.add('hidden');
+                            showOnly(pinView);
+                            document.getElementById('pinInput').focus();
+                            return;
+                        }
+                        if (data.code === 'InvalidPin') {
+                            const errEl = document.getElementById('pinError');
+                            errEl.textContent = data.error || 'Incorrect passcode.';
+                            errEl.classList.remove('hidden');
+                            showOnly(pinView);
+                            return;
+                        }
+                        if (data.code === 'AlreadyClaimed') {
+                            showError('Already In Use', data.error || 'This single-session link has already been claimed on another browser or device.');
+                            return;
+                        }
+                        showError('Share Unavailable', data.error || 'This share link is invalid or has expired.');
+                        return;
+                    }
+
+                    sharePayload = data;
+                    effectiveExpiryMs = new Date(data.effectiveExpiresAtUtc).getTime();
+                    sessionControls.classList.remove('hidden');
+                    renderEpisodes(data.items);
+                    loadPlayableItem(0);
+                    showOnly(playerView);
+                    startHeartbeat();
+                }).catch(function () {
+                    showError('Connection Error', 'Unable to reach the Jellyfin server.');
+                });
+            }
+
+            document.getElementById('pinForm').addEventListener('submit', function (e) {
+                e.preventDefault();
+                claimShare(document.getElementById('pinInput').value);
+            });
+
+            document.getElementById('endSessionBtn').addEventListener('click', function () {
+                if (!window.confirm('End your session now? This share link will be permanently closed.')) {
+                    return;
+                }
+                fetch('/SingleShare/Guest/' + encodeURIComponent(token) + '/End', {
+                    method: 'POST',
+                    credentials: 'same-origin'
+                }).finally(function () {
+                    showError('Session Ended', 'You have ended this single-session share. The link can no longer be used.');
+                });
+            });
+
+            videoPlayer.addEventListener('ended', function () {
+                if (sharePayload && sharePayload.items && currentIndex + 1 < sharePayload.items.length) {
+                    loadPlayableItem(currentIndex + 1);
+                    videoPlayer.play().catch(function () {});
+                }
+            });
+
+            claimShare(null);
+        })();
+    </script>
+</body>
+</html>

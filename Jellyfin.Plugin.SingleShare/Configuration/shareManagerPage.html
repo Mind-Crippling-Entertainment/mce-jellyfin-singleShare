@@ -1,0 +1,401 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Single Session Shares</title>
+</head>
+<body>
+    <div id="SingleShareManagerPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+        <style>
+            .ss-card {
+                background: rgba(255, 255, 255, 0.04);
+                border: 1px solid rgba(255, 255, 255, 0.09);
+                border-radius: 8px;
+                padding: 1.25em;
+                margin-bottom: 1.5em;
+            }
+            .ss-row {
+                display: flex;
+                flex-wrap: wrap;
+                gap: 0.75em;
+                align-items: flex-end;
+            }
+            .ss-badge {
+                display: inline-block;
+                padding: 0.2em 0.6em;
+                border-radius: 999px;
+                font-size: 0.8em;
+                font-weight: 600;
+            }
+            .ss-badge-Waiting { background: #1d4ed8; color: #fff; }
+            .ss-badge-Active { background: #15803d; color: #fff; }
+            .ss-badge-Ended, .ss-badge-Expired { background: #4b5563; color: #e5e7eb; }
+            .ss-badge-Revoked { background: #b91c1c; color: #fff; }
+            .ss-list-item {
+                display: flex;
+                justify-content: space-between;
+                align-items: center;
+                gap: 1em;
+                padding: 0.75em;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+            }
+            .ss-list-item:last-child { border-bottom: none; }
+            .ss-url-box {
+                background: rgba(0, 164, 220, 0.12);
+                border: 1px solid rgba(0, 164, 220, 0.4);
+                border-radius: 6px;
+                padding: 1em;
+                margin-top: 1em;
+                display: none;
+            }
+            .ss-url-box code {
+                word-break: break-all;
+                display: block;
+                margin: 0.5em 0;
+                font-size: 0.95em;
+            }
+            .ss-table {
+                width: 100%;
+                border-collapse: collapse;
+            }
+            .ss-table th, .ss-table td {
+                text-align: left;
+                padding: 0.65em 0.5em;
+                border-bottom: 1px solid rgba(255, 255, 255, 0.08);
+                vertical-align: middle;
+            }
+            .ss-muted { opacity: 0.75; font-size: 0.88em; }
+        </style>
+
+        <div data-role="content">
+            <div class="content-primary">
+                <div class="sectionTitleContainer flex align-items-center">
+                    <h2 class="sectionTitle">Single Session Shares</h2>
+                </div>
+                <p class="ss-muted" style="margin-bottom: 1.5em;">
+                    Generate a temporary, one-session link for a movie, episode, season, or series without creating a Jellyfin account. The first viewer locks the session; anyone else opening the link is blocked.
+                </p>
+
+                <!-- Currently Watching Quick-Share -->
+                <div class="ss-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75em;">
+                        <h3 style="margin:0;">Currently Watching</h3>
+                        <button id="ssRefreshNowPlaying" type="button" is="emby-button" class="raised emby-button">
+                            <span>Refresh</span>
+                        </button>
+                    </div>
+                    <div id="ssNowPlayingList" class="ss-muted">Checking active playback sessions...</div>
+                </div>
+
+                <!-- Create Share Form -->
+                <div class="ss-card">
+                    <h3 style="margin-top:0;">Create a Single-Session Share</h3>
+
+                    <div class="ss-row">
+                        <div class="inputContainer" style="flex: 2; min-width: 240px; margin-bottom: 0;">
+                            <label class="inputLabel inputLabelUnfocused" for="ssSearchQuery">Search Movie, Series, Season, or Episode</label>
+                            <input id="ssSearchQuery" type="text" placeholder="Type at least 2 characters..." is="emby-input" />
+                        </div>
+                        <button id="ssSearchBtn" type="button" is="emby-button" class="raised button-submit emby-button">
+                            <span>Search</span>
+                        </button>
+                    </div>
+
+                    <div id="ssSearchResults" style="margin-top: 0.75em;"></div>
+
+                    <div id="ssSelectedInfo" class="ss-muted" style="margin-top: 0.75em; display: none;"></div>
+
+                    <div class="ss-row" style="margin-top: 1em;">
+                        <div class="inputContainer" style="flex: 1; min-width: 140px; margin-bottom: 0;">
+                            <label class="inputLabel inputLabelUnfocused" for="ssExpirationHours">Expires in (hours)</label>
+                            <input id="ssExpirationHours" type="number" min="1" max="720" value="4" is="emby-input" />
+                        </div>
+                        <div class="inputContainer" style="flex: 1; min-width: 140px; margin-bottom: 0;">
+                            <label class="inputLabel inputLabelUnfocused" for="ssIdleTimeout">Idle timeout (min)</label>
+                            <input id="ssIdleTimeout" type="number" min="5" max="1440" value="45" is="emby-input" />
+                        </div>
+                        <div class="inputContainer" style="flex: 1; min-width: 160px; margin-bottom: 0;">
+                            <label class="inputLabel inputLabelUnfocused" for="ssPin">Optional PIN / Passcode</label>
+                            <input id="ssPin" type="text" placeholder="Leave blank for none" is="emby-input" />
+                        </div>
+                        <div class="checkboxContainer" style="margin-bottom: 0.4em;">
+                            <label class="emby-checkbox-label">
+                                <input id="ssAllowDownload" type="checkbox" is="emby-checkbox" />
+                                <span>Allow download</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div style="margin-top: 1em;">
+                        <button id="ssCreateBtn" type="button" is="emby-button" class="raised button-submit emby-button" disabled>
+                            <span>Create Single-Session Link</span>
+                        </button>
+                    </div>
+
+                    <div id="ssCreatedBox" class="ss-url-box">
+                        <strong>Single-Session Share Link Ready:</strong>
+                        <code id="ssCreatedUrl"></code>
+                        <button id="ssCopyCreatedBtn" type="button" is="emby-button" class="raised button-submit emby-button">
+                            <span>Copy Link</span>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Active & Recent Shares -->
+                <div class="ss-card">
+                    <div style="display:flex; justify-content:space-between; align-items:center; margin-bottom:0.75em;">
+                        <h3 style="margin:0;">Active &amp; Recent Shares</h3>
+                        <button id="ssRefreshShares" type="button" is="emby-button" class="raised emby-button">
+                            <span>Refresh</span>
+                        </button>
+                    </div>
+                    <div style="overflow-x: auto;">
+                        <table class="ss-table">
+                            <thead>
+                                <tr>
+                                    <th>Media</th>
+                                    <th>Status</th>
+                                    <th>Expires</th>
+                                    <th>Viewer</th>
+                                    <th>Actions</th>
+                                </tr>
+                            </thead>
+                            <tbody id="ssSharesBody">
+                                <tr><td colspan="5" class="ss-muted">Loading...</td></tr>
+                            </tbody>
+                        </table>
+                    </div>
+                </div>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                const page = document.querySelector('#SingleShareManagerPage');
+                let selectedItem = null;
+
+                function apiFetch(path, options) {
+                    const url = ApiClient.getUrl(path);
+                    const headers = Object.assign({
+                        'Authorization': 'MediaBrowser Token="' + ApiClient.accessToken() + '"',
+                        'Content-Type': 'application/json'
+                    }, (options && options.headers) || {});
+                    return fetch(url, Object.assign({}, options, { headers: headers })).then(async function (res) {
+                        if (res.status === 204) return null;
+                        const text = await res.text();
+                        const data = text ? JSON.parse(text) : null;
+                        if (!res.ok) {
+                            throw new Error((data && data.error) || ('Request failed (' + res.status + ')'));
+                        }
+                        return data;
+                    });
+                }
+
+                function escapeHtml(str) {
+                    const div = document.createElement('div');
+                    div.textContent = str == null ? '' : String(str);
+                    return div.innerHTML;
+                }
+
+                function formatItemLabel(item) {
+                    let label = item.Name || 'Untitled';
+                    if (item.SeriesName && item.Type === 'Episode') {
+                        const se = (item.SeasonNumber != null && item.EpisodeNumber != null)
+                            ? 'S' + String(item.SeasonNumber).padStart(2, '0') + 'E' + String(item.EpisodeNumber).padStart(2, '0') + ' - '
+                            : '';
+                        label = item.SeriesName + ': ' + se + label;
+                    } else if (item.SeriesName && item.Type === 'Season') {
+                        label = item.SeriesName + ' - ' + label;
+                    }
+                    if (item.ProductionYear) {
+                        label += ' (' + item.ProductionYear + ')';
+                    }
+                    return label;
+                }
+
+                function selectItem(item) {
+                    selectedItem = item;
+                    const info = page.querySelector('#ssSelectedInfo');
+                    info.style.display = 'block';
+                    info.innerHTML = 'Selected: <strong>' + escapeHtml(formatItemLabel(item)) + '</strong> [' + escapeHtml(item.Type) + ']';
+                    page.querySelector('#ssCreateBtn').disabled = false;
+                }
+
+                function copyText(text) {
+                    if (navigator.clipboard && navigator.clipboard.writeText) {
+                        navigator.clipboard.writeText(text).then(function () {
+                            Dashboard.alert('Share link copied to clipboard.');
+                        });
+                    } else {
+                        window.prompt('Copy share link:', text);
+                    }
+                }
+
+                function loadNowPlaying() {
+                    const container = page.querySelector('#ssNowPlayingList');
+                    apiFetch('SingleShare/Api/NowPlaying', { method: 'GET' })
+                        .then(function (items) {
+                            if (!items || items.length === 0) {
+                                container.innerHTML = '<span class="ss-muted">Nothing is currently playing on your account. Start playback or search below to create a share.</span>';
+                                return;
+                            }
+                            container.innerHTML = '';
+                            items.forEach(function (item) {
+                                const row = document.createElement('div');
+                                row.className = 'ss-list-item';
+                                row.innerHTML =
+                                    '<div>' +
+                                    '<strong>' + escapeHtml(formatItemLabel(item)) + '</strong>' +
+                                    '<div class="ss-muted">' + escapeHtml(item.Type) + (item.DeviceName ? ' &bull; ' + escapeHtml(item.DeviceName) : '') + '</div>' +
+                                    '</div>' +
+                                    '<button type="button" is="emby-button" class="raised button-submit emby-button"><span>Quick Share</span></button>';
+                                row.querySelector('button').addEventListener('click', function () {
+                                    selectItem(item);
+                                    createShareForSelected();
+                                });
+                                container.appendChild(row);
+                            });
+                        })
+                        .catch(function (err) {
+                            container.innerHTML = '<span class="ss-muted">' + escapeHtml(err.message) + '</span>';
+                        });
+                }
+
+                function runSearch() {
+                    const q = (page.querySelector('#ssSearchQuery').value || '').trim();
+                    const container = page.querySelector('#ssSearchResults');
+                    if (q.length < 2) {
+                        container.innerHTML = '<span class="ss-muted">Enter at least 2 characters to search.</span>';
+                        return;
+                    }
+                    container.innerHTML = '<span class="ss-muted">Searching...</span>';
+                    apiFetch('SingleShare/Api/Items/Search?query=' + encodeURIComponent(q), { method: 'GET' })
+                        .then(function (items) {
+                            if (!items || items.length === 0) {
+                                container.innerHTML = '<span class="ss-muted">No matching movies, series, seasons, or episodes found.</span>';
+                                return;
+                            }
+                            container.innerHTML = '';
+                            items.forEach(function (item) {
+                                const row = document.createElement('div');
+                                row.className = 'ss-list-item';
+                                row.innerHTML =
+                                    '<div><strong>' + escapeHtml(formatItemLabel(item)) + '</strong> <span class="ss-muted">[' + escapeHtml(item.Type) + ']</span></div>' +
+                                    '<button type="button" is="emby-button" class="raised emby-button"><span>Select</span></button>';
+                                row.querySelector('button').addEventListener('click', function () {
+                                    selectItem(item);
+                                });
+                                container.appendChild(row);
+                            });
+                        })
+                        .catch(function (err) {
+                            container.innerHTML = '<span class="ss-muted">' + escapeHtml(err.message) + '</span>';
+                        });
+                }
+
+                function createShareForSelected() {
+                    if (!selectedItem) return;
+                    Dashboard.showLoadingMsg();
+                    const body = {
+                        ItemId: selectedItem.Id,
+                        ExpirationHours: parseInt(page.querySelector('#ssExpirationHours').value, 10) || 4,
+                        IdleTimeoutMinutes: parseInt(page.querySelector('#ssIdleTimeout').value, 10) || 45,
+                        Pin: (page.querySelector('#ssPin').value || '').trim() || null,
+                        AllowDownload: page.querySelector('#ssAllowDownload').checked
+                    };
+                    apiFetch('SingleShare/Api/Shares', {
+                        method: 'POST',
+                        body: JSON.stringify(body)
+                    }).then(function (share) {
+                        Dashboard.hideLoadingMsg();
+                        const box = page.querySelector('#ssCreatedBox');
+                        const urlEl = page.querySelector('#ssCreatedUrl');
+                        urlEl.textContent = share.ShareUrl;
+                        box.style.display = 'block';
+                        loadShares();
+                    }).catch(function (err) {
+                        Dashboard.hideLoadingMsg();
+                        Dashboard.alert(err.message);
+                    });
+                }
+
+                function loadShares() {
+                    const tbody = page.querySelector('#ssSharesBody');
+                    apiFetch('SingleShare/Api/Shares', { method: 'GET' })
+                        .then(function (shares) {
+                            if (!shares || shares.length === 0) {
+                                tbody.innerHTML = '<tr><td colspan="5" class="ss-muted">No shares created yet.</td></tr>';
+                                return;
+                            }
+                            tbody.innerHTML = '';
+                            shares.forEach(function (s) {
+                                const tr = document.createElement('tr');
+                                const exp = new Date(s.EffectiveExpiresAtUtc).toLocaleString();
+                                const viewer = s.ClaimedAtUtc
+                                    ? (escapeHtml(s.ViewerRemoteIp || 'Claimed') + '<div class="ss-muted">Claimed ' + new Date(s.ClaimedAtUtc).toLocaleTimeString() + '</div>')
+                                    : '<span class="ss-muted">Not claimed yet</span>';
+
+                                const canCopy = s.Status === 'Waiting';
+                                const canRevoke = s.Status === 'Waiting' || s.Status === 'Active';
+
+                                tr.innerHTML =
+                                    '<td><strong>' + escapeHtml(s.ItemName) + '</strong>' +
+                                    '<div class="ss-muted">' + escapeHtml(s.ItemType) + ' &bull; ' + s.PlayableItemCount + ' video(s)' + (s.HasPin ? ' &bull; PIN' : '') + '</div></td>' +
+                                    '<td><span class="ss-badge ss-badge-' + escapeHtml(s.Status) + '">' + escapeHtml(s.Status) + '</span></td>' +
+                                    '<td>' + escapeHtml(exp) + '</td>' +
+                                    '<td>' + viewer + '</td>' +
+                                    '<td class="ss-actions"></td>';
+
+                                const actions = tr.querySelector('.ss-actions');
+                                if (canCopy) {
+                                    const copyBtn = document.createElement('button');
+                                    copyBtn.type = 'button';
+                                    copyBtn.className = 'raised emby-button';
+                                    copyBtn.style.marginRight = '0.4em';
+                                    copyBtn.textContent = 'Copy Link';
+                                    copyBtn.addEventListener('click', function () { copyText(s.ShareUrl); });
+                                    actions.appendChild(copyBtn);
+                                }
+                                if (canRevoke) {
+                                    const revBtn = document.createElement('button');
+                                    revBtn.type = 'button';
+                                    revBtn.className = 'raised emby-button';
+                                    revBtn.textContent = 'Revoke';
+                                    revBtn.addEventListener('click', function () {
+                                        apiFetch('SingleShare/Api/Shares/' + s.Id, { method: 'DELETE' })
+                                            .then(loadShares)
+                                            .catch(function (err) { Dashboard.alert(err.message); });
+                                    });
+                                    actions.appendChild(revBtn);
+                                }
+                                tbody.appendChild(tr);
+                            });
+                        })
+                        .catch(function (err) {
+                            tbody.innerHTML = '<tr><td colspan="5" class="ss-muted">' + escapeHtml(err.message) + '</td></tr>';
+                        });
+                }
+
+                page.querySelector('#ssRefreshNowPlaying').addEventListener('click', loadNowPlaying);
+                page.querySelector('#ssRefreshShares').addEventListener('click', loadShares);
+                page.querySelector('#ssSearchBtn').addEventListener('click', runSearch);
+                page.querySelector('#ssSearchQuery').addEventListener('keydown', function (e) {
+                    if (e.key === 'Enter') {
+                        e.preventDefault();
+                        runSearch();
+                    }
+                });
+                page.querySelector('#ssCreateBtn').addEventListener('click', createShareForSelected);
+                page.querySelector('#ssCopyCreatedBtn').addEventListener('click', function () {
+                    copyText(page.querySelector('#ssCreatedUrl').textContent);
+                });
+
+                page.addEventListener('pageshow', function () {
+                    loadNowPlaying();
+                    loadShares();
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

@@ -1,0 +1,133 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="utf-8" />
+    <title>Single Session Share Settings</title>
+</head>
+<body>
+    <div id="SingleShareConfigPage" data-role="page" class="page type-interior pluginConfigurationPage" data-require="emby-input,emby-button,emby-checkbox">
+        <div data-role="content">
+            <div class="content-primary">
+                <form id="SingleShareConfigForm">
+                    <div class="sectionTitleContainer flex align-items-center">
+                        <h2 class="sectionTitle">Single Session Share Settings</h2>
+                    </div>
+                    <p class="fieldDescription" style="margin-bottom: 1.5em;">
+                        Configure how temporary, single-session share links behave. Guests never receive a Jellyfin login or API key; the first viewer claims an exclusive session cookie locked to the shared item or series.
+                    </p>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="Enabled" name="Enabled" type="checkbox" is="emby-checkbox" />
+                            <span>Enable Single Session Sharing</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            Unchecking this immediately disables both share creation and active guest playback.
+                        </div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="AllowNonAdminUsers" name="AllowNonAdminUsers" type="checkbox" is="emby-checkbox" />
+                            <span>Allow non-administrator users to create shares</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            Users can only share movies, series, seasons, or episodes that their own account has permission to view.
+                        </div>
+                    </div>
+
+                    <div class="checkboxContainer checkboxContainer-withDescription">
+                        <label class="emby-checkbox-label">
+                            <input id="AllowDownloads" name="AllowDownloads" type="checkbox" is="emby-checkbox" />
+                            <span>Allow optional file downloads on shared links</span>
+                        </label>
+                        <div class="fieldDescription checkboxFieldDescription">
+                            When enabled, share creators may opt in to showing a download button on individual shares.
+                        </div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="DefaultExpirationHours">Default expiration (hours)</label>
+                        <input id="DefaultExpirationHours" name="DefaultExpirationHours" type="number" min="1" max="720" is="emby-input" />
+                        <div class="fieldDescription">Default lifetime of a share link before it expires automatically.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MaxExpirationHours">Maximum expiration (hours)</label>
+                        <input id="MaxExpirationHours" name="MaxExpirationHours" type="number" min="1" max="720" is="emby-input" />
+                        <div class="fieldDescription">Upper bound on the lifetime users can pick when creating a share.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="IdleTimeoutMinutes">Idle session timeout (minutes)</label>
+                        <input id="IdleTimeoutMinutes" name="IdleTimeoutMinutes" type="number" min="5" max="1440" is="emby-input" />
+                        <div class="fieldDescription">Once claimed, a session closes permanently if there is no playback or heartbeat activity for this many minutes.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="MaxActiveSharesPerUser">Max active shares per non-admin user</label>
+                        <input id="MaxActiveSharesPerUser" name="MaxActiveSharesPerUser" type="number" min="1" max="100" is="emby-input" />
+                        <div class="fieldDescription">Limits how many Waiting or Active shares a single non-admin user can hold simultaneously.</div>
+                    </div>
+
+                    <div class="inputContainer">
+                        <label class="inputLabel inputLabelUnfocused" for="PublicBaseUrl">Public base URL override (optional)</label>
+                        <input id="PublicBaseUrl" name="PublicBaseUrl" type="url" placeholder="https://jellyfin.example.com" is="emby-input" />
+                        <div class="fieldDescription">Optional external URL used when building share links behind a reverse proxy. Leave blank to auto-detect from incoming requests.</div>
+                    </div>
+
+                    <div style="margin-top: 1.5em;">
+                        <button is="emby-button" type="submit" class="raised button-submit block emby-button">
+                            <span>Save</span>
+                        </button>
+                    </div>
+                </form>
+            </div>
+        </div>
+
+        <script type="text/javascript">
+            (function () {
+                const pluginId = 'e7b4a8c2-9d31-4f6a-8e15-3c2a9b7d4e01';
+                const page = document.querySelector('#SingleShareConfigPage');
+
+                page.addEventListener('pageshow', function () {
+                    Dashboard.showLoadingMsg();
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        page.querySelector('#Enabled').checked = config.Enabled !== false;
+                        page.querySelector('#AllowNonAdminUsers').checked = config.AllowNonAdminUsers !== false;
+                        page.querySelector('#AllowDownloads').checked = !!config.AllowDownloads;
+                        page.querySelector('#DefaultExpirationHours').value = config.DefaultExpirationHours || 4;
+                        page.querySelector('#MaxExpirationHours').value = config.MaxExpirationHours || 48;
+                        page.querySelector('#IdleTimeoutMinutes').value = config.IdleTimeoutMinutes || 45;
+                        page.querySelector('#MaxActiveSharesPerUser').value = config.MaxActiveSharesPerUser || 5;
+                        page.querySelector('#PublicBaseUrl').value = config.PublicBaseUrl || '';
+                        Dashboard.hideLoadingMsg();
+                    });
+                });
+
+                page.querySelector('#SingleShareConfigForm').addEventListener('submit', function (e) {
+                    e.preventDefault();
+                    Dashboard.showLoadingMsg();
+
+                    ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        config.Enabled = page.querySelector('#Enabled').checked;
+                        config.AllowNonAdminUsers = page.querySelector('#AllowNonAdminUsers').checked;
+                        config.AllowDownloads = page.querySelector('#AllowDownloads').checked;
+                        config.DefaultExpirationHours = parseInt(page.querySelector('#DefaultExpirationHours').value, 10) || 4;
+                        config.MaxExpirationHours = parseInt(page.querySelector('#MaxExpirationHours').value, 10) || 48;
+                        config.IdleTimeoutMinutes = parseInt(page.querySelector('#IdleTimeoutMinutes').value, 10) || 45;
+                        config.MaxActiveSharesPerUser = parseInt(page.querySelector('#MaxActiveSharesPerUser').value, 10) || 5;
+                        config.PublicBaseUrl = (page.querySelector('#PublicBaseUrl').value || '').trim();
+
+                        ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
+                            Dashboard.processPluginConfigurationUpdateResult(result);
+                        });
+                    });
+
+                    return false;
+                });
+            })();
+        </script>
+    </div>
+</body>
+</html>

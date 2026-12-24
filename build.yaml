@@ -1,0 +1,18 @@
+---
+name: "Single Session Share"
+guid: "e7b4a8c2-9d31-4f6a-8e15-3c2a9b7d4e01"
+version: "1.0.0.0"
+targetAbi: "12.4.0.0"
+framework: "net10.0"
+overview: "Create single-session, login-free share links for a movie, episode, season, or series."
+description: >
+  Allows Jellyfin users to share a specific movie, episode, season, or series via a
+  temporary single-session link without creating a full Jellyfin user account. The first
+  viewer to open the link claims the exclusive session; other devices are rejected, and
+  access automatically ends on expiration, idle timeout, or manual revocation.
+owner: "mce-jellyfin-singleShare"
+category: "General"
+artifacts:
+  - "Jellyfin.Plugin.SingleShare.dll"
+changelog: >
+  Initial release of Single Session Share plugin.
