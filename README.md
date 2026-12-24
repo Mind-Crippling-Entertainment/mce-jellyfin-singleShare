@@ -39,7 +39,7 @@ Jellyfin.Plugin.SingleShare/bin/Release/net10.0/Jellyfin.Plugin.SingleShare.dll
 To publish a new release:
 1. Update `version` and `changelog` in `build.yaml`.
 2. Run `dotnet build -c Release`.
-3. Commit the updated `build.yaml` and `manifest.json`, create a GitHub Release tagged `v<version>`, and upload `dist/SingleSessionShare_<version>.zip`.
+3. Commit the updated `build.yaml` and `manifest.json`, create a GitHub Release tagged `<version>`, and upload `dist/SingleSessionShare_<version>.zip`.
 
 > To skip manifest generation on a Release build, pass `-p:UpdateManifest=false`. To force it on a Debug build, pass `-p:UpdateManifest=true`.
 

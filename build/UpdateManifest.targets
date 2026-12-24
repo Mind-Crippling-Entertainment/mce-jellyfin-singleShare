@@ -5,7 +5,7 @@
     <ManifestJsonPath Condition="'$(ManifestJsonPath)' == ''">$(RepoRoot)\manifest.json</ManifestJsonPath>
     <ReleaseOutputDir Condition="'$(ReleaseOutputDir)' == ''">$(RepoRoot)\dist</ReleaseOutputDir>
     <ReleaseRepoUrl Condition="'$(ReleaseRepoUrl)' == ''">https://github.com/Mind-Crippling-Entertainment/mce-jellyfin-singleShare</ReleaseRepoUrl>
-    <ReleaseTagPrefix Condition="'$(ReleaseTagPrefix)' == ''">v</ReleaseTagPrefix>
+    <ReleaseTagPrefix Condition="'$(ReleaseTagPrefix)' == ''"></ReleaseTagPrefix>
     <ReleaseArchiveBaseName Condition="'$(ReleaseArchiveBaseName)' == ''">SingleSessionShare</ReleaseArchiveBaseName>
     <UpdateManifest Condition="'$(UpdateManifest)' == '' and '$(Configuration)' == 'Release'">true</UpdateManifest>
     <UpdateManifest Condition="'$(UpdateManifest)' == ''">false</UpdateManifest>
@@ -86,7 +86,7 @@ public class UpdateJellyfinManifestTask : Task
         var changelog = GetScalar("changelog");
         var imageUrl = GetScalar("imageUrl");
         var repoUrl = GetScalar("repositoryUrl", ReleaseRepoUrl).TrimEnd('/');
-        var tagPrefix = ReleaseTagPrefix ?? "v";
+        var tagPrefix = ReleaseTagPrefix ?? "";
 
         if (string.IsNullOrWhiteSpace(guid) || string.IsNullOrWhiteSpace(name))
         {
