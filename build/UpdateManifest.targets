@@ -78,7 +78,7 @@ public class UpdateJellyfinManifestTask : Task
         var guid = GetScalar("guid");
         var name = GetScalar("name");
         var version = !string.IsNullOrWhiteSpace(PluginVersion) ? PluginVersion.Trim() : GetScalar("version", "1.0.0.0");
-        var targetAbi = GetScalar("targetAbi", "12.4.0.0");
+        var targetAbi = NormalizeFourPartVersion(GetScalar("targetAbi", "12.4.0.0"));
         var overview = GetScalar("overview");
         var description = GetScalar("description", overview);
         var owner = GetScalar("owner");
@@ -106,28 +106,13 @@ public class UpdateJellyfinManifestTask : Task
         var zipFileName = string.Format(CultureInfo.InvariantCulture, "{0}_{1}.zip", ReleaseArchiveBaseName, version);
         var zipPath = Path.Combine(ReleaseOutputDir, zipFileName);
 
-        var metaObj = new Dictionary<string, object>(StringComparer.Ordinal)
-        {
-            ["guid"] = guid,
-            ["name"] = name,
-            ["description"] = description,
-            ["overview"] = overview,
-            ["owner"] = owner,
-            ["category"] = category,
-            ["version"] = version,
-            ["targetAbi"] = targetAbi,
-            ["timestamp"] = timestamp,
-            ["status"] = "Active",
-            ["autoUpdate"] = true,
-            ["imagePath"] = ""
-        };
-        var metaJsonText = SimpleJson.Serialize(metaObj) + "\n";
-
         if (File.Exists(zipPath))
         {
             File.Delete(zipPath);
         }
 
+        // Official Jellyfin plugin archives contain only the plugin DLL artifacts;
+        // Jellyfin generates meta.json itself during installation with its exact PluginManifest schema.
         using (var fs = new FileStream(zipPath, FileMode.Create, FileAccess.Write, FileShare.None))
         using (var archive = new ZipArchive(fs, ZipArchiveMode.Create, leaveOpen: false))
         {
@@ -147,13 +132,6 @@ public class UpdateJellyfinManifestTask : Task
                 {
                     src.CopyTo(dst);
                 }
-            }
-
-            var metaEntry = archive.CreateEntry("meta.json", CompressionLevel.Optimal);
-            using (var dst = metaEntry.Open())
-            using (var writer = new StreamWriter(dst, new UTF8Encoding(false)))
-            {
-                writer.Write(metaJsonText);
             }
         }
 
@@ -259,6 +237,25 @@ public class UpdateJellyfinManifestTask : Task
         Log.LogMessage(MessageImportance.High, "Packaged Jellyfin plugin archive: {0} (MD5: {1})", zipPath, checksum);
         Log.LogMessage(MessageImportance.High, "Updated Jellyfin manifest: {0} (version {1})", ManifestJsonPath, version);
         return true;
+    }
+
+    private static string NormalizeFourPartVersion(string raw)
+    {
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return "12.4.0.0";
+        }
+
+        var parts = raw.Trim().Split('.');
+        var nums = new[] { "0", "0", "0", "0" };
+        for (int i = 0; i < Math.Min(parts.Length, 4); i++)
+        {
+            nums[i] = int.TryParse(parts[i], NumberStyles.Integer, CultureInfo.InvariantCulture, out var n) && n >= 0
+                ? n.ToString(CultureInfo.InvariantCulture)
+                : "0";
+        }
+
+        return string.Join(".", nums);
     }
 
     private static void ParseBuildYaml(string[] lines, Dictionary<string, string> scalars, Dictionary<string, List<string>> lists)

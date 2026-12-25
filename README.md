@@ -34,7 +34,7 @@ Jellyfin.Plugin.SingleShare/bin/Release/net10.0/Jellyfin.Plugin.SingleShare.dll
 `build.yaml` is the single source of truth for the plugin version, `targetAbi`, metadata, and changelog. Whenever you compile in `Release` configuration (`dotnet build -c Release`), MSBuild (`build/UpdateManifest.targets`) automatically:
 
 1. Syncs `<Version>`, `<AssemblyVersion>`, and `<FileVersion>` from `build.yaml` (overrideable with `-p:Version=x.y.z.w`).
-2. Packages `dist/SingleSessionShare_<version>.zip` containing the compiled plugin DLL(s) and `meta.json`.
+2. Packages `dist/SingleSessionShare_<version>.zip` containing the compiled plugin DLL(s).
 3. Computes the MD5 checksum of the `.zip` archive.
 4. Creates or updates `manifest.json` at the repository root (updating an existing version entry in place or prepending new versions in descending order while preserving older releases).
 
