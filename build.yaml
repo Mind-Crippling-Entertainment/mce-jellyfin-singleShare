@@ -1,7 +1,7 @@
 ---
 name: "Single Session Share"
 guid: "e7b4a8c2-9d31-4f6a-8e15-3c2a9b7d4e01"
-version: "1.0.0.2"
+version: "1.1.0.0"
 targetAbi: "12.4"
 framework: "net10.0"
 overview: "Create single-session, login-free share links for a movie, episode, season, or series."
