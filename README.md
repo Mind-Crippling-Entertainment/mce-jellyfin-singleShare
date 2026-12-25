@@ -4,6 +4,8 @@ A Jellyfin server plugin that lets users share a **single movie, episode, season
 
 ## Key Features
 
+- **Share Directly from Browse Lists & Video Player**: Authorized users get native Share buttons directly on library browse cards, episode lists, item context menus, detail pages, and inside the video player controls (including fullscreen playback) — with an admin setting to grant access to all users or specific Jellyfin users.
+- **Shareable Anywhere (Even When Created on LAN)**: Automatically resolves a publicly reachable share URL from plugin settings, Jellyfin's Published Server URI / Networking config, reverse-proxy headers, or automatic public IP detection — so shares created on a local network can be opened by anyone.
 - **No Login Required**: Recipients watch directly in a self-contained HTML5 web player at `/SingleShare/Watch/{token}` — no Jellyfin account is created.
 - **Strict Single-Session Enforcement**: The first browser/device to open the link claims an exclusive `HttpOnly` session cookie. Any second device or browser opening the same link is rejected (`409 Conflict`).
 - **One-Click "Currently Watching" Share**: Automatically detects what you are currently playing on Jellyfin so you can share the movie, episode, or parent series in one click.
@@ -60,6 +62,8 @@ To publish a new release:
 ## Endpoints
 
 ### Authenticated Management API (`/SingleShare/Api/*`)
+- `GET /SingleShare/Api/Permissions` — Returns the current user's share permissions and UI integration flags.
+- `GET /SingleShare/Api/ServerInfo` — Returns the resolved public share base URL, resolution source, and remote-access status.
 - `GET /SingleShare/Api/NowPlaying` — Lists what the authenticated user is currently watching.
 - `GET /SingleShare/Api/Items/Search?query=...` — Searches accessible movies, series, seasons, and episodes.
 - `POST /SingleShare/Api/Shares` — Creates a new single-session share.
@@ -67,6 +71,7 @@ To publish a new release:
 - `DELETE /SingleShare/Api/Shares/{shareId}` — Immediately revokes a share.
 
 ### Scoped Guest Endpoints (`/SingleShare/*`)
+- `GET /SingleShare/Web/client.js` — Jellyfin Web UI enhancement script (automatically injected into `/web/index.html`).
 - `GET /SingleShare/Watch/{token}` — Self-contained HTML5 guest player page.
 - `POST /SingleShare/Guest/{token}/Claim` — Claims the exclusive session (verifies optional PIN and sets `HttpOnly` cookie).
 - `GET /SingleShare/Guest/{token}/Status` — Heartbeat & remaining time check.

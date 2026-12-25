@@ -38,6 +38,23 @@ public class ShareSummaryDto
 
     public string ShareUrl { get; set; } = string.Empty;
 
+    /// <summary>
+    /// Gets or sets an optional local-network share URL when the creator is on a LAN
+    /// and <see cref="ShareUrl"/> was resolved to a separate external public address.
+    /// </summary>
+    public string? LocalShareUrl { get; set; }
+
+    /// <summary>
+    /// Gets or sets a value indicating whether <see cref="ShareUrl"/> points to a local/private
+    /// network address (meaning external viewers outside the LAN will not be able to reach it).
+    /// </summary>
+    public bool IsLocalAddress { get; set; }
+
+    /// <summary>
+    /// Gets or sets how <see cref="ShareUrl"/>'s base address was resolved.
+    /// </summary>
+    public string PublicUrlSource { get; set; } = string.Empty;
+
     public Guid ItemId { get; set; }
 
     public string ItemName { get; set; } = string.Empty;
@@ -199,4 +216,46 @@ public class GuestSessionStatusDto
     public DateTimeOffset EffectiveExpiresAtUtc { get; set; }
 
     public int RemainingSeconds { get; set; }
+}
+
+/// <summary>
+/// Describes the current user's share permissions and default creation limits for the web UI.
+/// </summary>
+public class SharePermissionsDto
+{
+    public bool Enabled { get; set; }
+
+    public bool CanCreateShares { get; set; }
+
+    public bool IsAdministrator { get; set; }
+
+    public bool EnableBrowseShareButtons { get; set; }
+
+    public bool EnablePlayerShareButton { get; set; }
+
+    public bool AllowDownloads { get; set; }
+
+    public int DefaultExpirationHours { get; set; }
+
+    public int MaxExpirationHours { get; set; }
+
+    public int IdleTimeoutMinutes { get; set; }
+}
+
+/// <summary>
+/// Describes the resolved public share URL and remote-access status for the management UI.
+/// </summary>
+public class ShareServerInfoDto
+{
+    public string ResolvedBaseUrl { get; set; } = string.Empty;
+
+    public string UrlSource { get; set; } = string.Empty;
+
+    public bool IsLocalAddress { get; set; }
+
+    public bool RemoteAccessEnabled { get; set; }
+
+    public bool HasConfiguredPublicBaseUrl { get; set; }
+
+    public bool AutoDetectPublicIp { get; set; }
 }

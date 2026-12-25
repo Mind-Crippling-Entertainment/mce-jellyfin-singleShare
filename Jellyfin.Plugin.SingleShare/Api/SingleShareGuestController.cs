@@ -4,6 +4,7 @@ using System.Text;
 using Jellyfin.Plugin.SingleShare.Configuration;
 using Jellyfin.Plugin.SingleShare.Models;
 using Jellyfin.Plugin.SingleShare.Services;
+using MediaBrowser.Common.Extensions;
 using MediaBrowser.Controller.Entities;
 using MediaBrowser.Controller.Entities.TV;
 using MediaBrowser.Controller.Library;
@@ -23,7 +24,8 @@ namespace Jellyfin.Plugin.SingleShare.Api;
 [Route("SingleShare")]
 public class SingleShareGuestController : ControllerBase
 {
-    private static readonly Lazy<string> PlayerHtml = new(LoadEmbeddedPlayerHtml);
+    private static readonly Lazy<string> PlayerHtml = new(() => LoadEmbeddedResource("Web.player.html"));
+    private static readonly Lazy<string> ClientScriptJs = new(() => LoadEmbeddedResource("Web.client.js"));
 
     private readonly ISingleShareService _shareService;
     private readonly ILibraryManager _libraryManager;
@@ -34,6 +36,18 @@ public class SingleShareGuestController : ControllerBase
     {
         _shareService = shareService;
         _libraryManager = libraryManager;
+    }
+
+    /// <summary>
+    /// Serves the Jellyfin Web client enhancement script that adds Share buttons to browse lists,
+    /// item context menus, detail pages, and the video player OSD for authorized users.
+    /// </summary>
+    [HttpGet("Web/client.js")]
+    [Produces("application/javascript")]
+    public IActionResult ClientScript()
+    {
+        Response.Headers.CacheControl = "public, max-age=3600";
+        return Content(ClientScriptJs.Value, "application/javascript; charset=utf-8");
     }
 
     /// <summary>
@@ -66,7 +80,8 @@ public class SingleShareGuestController : ControllerBase
             ? Request.Cookies[GetCookieName(existingShare.Id)]
             : null;
 
-        var remoteIp = HttpContext.Connection.RemoteIpAddress?.ToString();
+        var remoteIp = HttpContext.GetNormalizedRemoteIP()?.ToString()
+            ?? HttpContext.Connection.RemoteIpAddress?.ToString();
         var userAgent = Request.Headers.UserAgent.ToString();
 
         var result = _shareService.ClaimSession(
@@ -82,6 +97,7 @@ public class SingleShareGuestController : ControllerBase
         }
 
         var share = result.Share;
+        var pathBase = GetEffectivePathBase();
         if (!string.IsNullOrEmpty(result.NewSessionSecret))
         {
             Response.Cookies.Append(
@@ -90,15 +106,15 @@ public class SingleShareGuestController : ControllerBase
                 new CookieOptions
                 {
                     HttpOnly = true,
-                    Secure = Request.IsHttps,
+                    Secure = IsHttpsRequest(),
                     SameSite = SameSiteMode.Lax,
                     IsEssential = true,
-                    Path = "/SingleShare",
+                    Path = $"{pathBase}/SingleShare",
                     Expires = share.ExpiresAtUtc
                 });
         }
 
-        var payload = BuildGuestPayload(share, token);
+        var payload = BuildGuestPayload(share, token, pathBase);
         return Ok(payload);
     }
 
@@ -156,7 +172,7 @@ public class SingleShareGuestController : ControllerBase
             return Unauthorized();
         }
 
-        Response.Cookies.Delete(cookieName, new CookieOptions { Path = "/SingleShare" });
+        Response.Cookies.Delete(cookieName, new CookieOptions { Path = $"{GetEffectivePathBase()}/SingleShare" });
         return NoContent();
     }
 
@@ -306,7 +322,7 @@ public class SingleShareGuestController : ControllerBase
         return Content(vttText, "text/vtt; charset=utf-8");
     }
 
-    private GuestSharePayloadDto BuildGuestPayload(ShareSession share, string token)
+    private GuestSharePayloadDto BuildGuestPayload(ShareSession share, string token, string pathBase)
     {
         var rootItem = _libraryManager.GetItemById(share.ItemId);
         var encodedToken = Uri.EscapeDataString(token);
@@ -347,11 +363,11 @@ public class SingleShareGuestController : ControllerBase
                         ? (string.IsNullOrWhiteSpace(s.Language) ? $"Subtitle {s.Index}" : s.Language.ToUpperInvariant())
                         : s.DisplayTitle,
                     IsDefault = s.IsDefault,
-                    Url = $"/SingleShare/Guest/{encodedToken}/Subtitles/{item.Id:N}/{s.Index}"
+                    Url = $"{pathBase}/SingleShare/Guest/{encodedToken}/Subtitles/{item.Id:N}/{s.Index}"
                 })
                 .ToList();
 
-            var streamUrl = $"/SingleShare/Guest/{encodedToken}/Stream/{item.Id:N}";
+            var streamUrl = $"{pathBase}/SingleShare/Guest/{encodedToken}/Stream/{item.Id:N}";
             return new GuestPlayableItemDto
             {
                 Id = item.Id,
@@ -366,10 +382,10 @@ public class SingleShareGuestController : ControllerBase
                 StreamUrl = streamUrl,
                 DownloadUrl = allowDownload ? $"{streamUrl}?download=true" : null,
                 PosterUrl = HasImage(item, ImageType.Primary)
-                    ? $"/SingleShare/Guest/{encodedToken}/Artwork/{item.Id:N}/Primary"
+                    ? $"{pathBase}/SingleShare/Guest/{encodedToken}/Artwork/{item.Id:N}/Primary"
                     : null,
                 BackdropUrl = HasImage(item, ImageType.Backdrop)
-                    ? $"/SingleShare/Guest/{encodedToken}/Artwork/{item.Id:N}/Backdrop"
+                    ? $"{pathBase}/SingleShare/Guest/{encodedToken}/Artwork/{item.Id:N}/Backdrop"
                     : null,
                 Subtitles = subtitles
             };
@@ -384,10 +400,10 @@ public class SingleShareGuestController : ControllerBase
             Overview = rootItem?.Overview,
             ProductionYear = rootItem?.ProductionYear,
             PosterUrl = rootItem is not null && HasImage(rootItem, ImageType.Primary)
-                ? $"/SingleShare/Guest/{encodedToken}/Artwork/{rootItem.Id:N}/Primary"
+                ? $"{pathBase}/SingleShare/Guest/{encodedToken}/Artwork/{rootItem.Id:N}/Primary"
                 : null,
             BackdropUrl = rootItem is not null && HasImage(rootItem, ImageType.Backdrop)
-                ? $"/SingleShare/Guest/{encodedToken}/Artwork/{rootItem.Id:N}/Backdrop"
+                ? $"{pathBase}/SingleShare/Guest/{encodedToken}/Artwork/{rootItem.Id:N}/Backdrop"
                 : null,
             AllowDownload = allowDownload,
             ExpiresAtUtc = share.ExpiresAtUtc,
@@ -395,6 +411,53 @@ public class SingleShareGuestController : ControllerBase
             IdleTimeoutMinutes = share.IdleTimeoutMinutes,
             Items = itemDtos
         };
+    }
+
+    private string GetEffectivePathBase()
+    {
+        var raw = Request.PathBase.HasValue
+            ? Request.PathBase.Value
+            : Request.Headers["X-Forwarded-Prefix"].FirstOrDefault()?.Split(',')[0].Trim();
+
+        if (string.IsNullOrWhiteSpace(raw))
+        {
+            return string.Empty;
+        }
+
+        var trimmed = raw.Trim().Trim('/');
+        return string.IsNullOrEmpty(trimmed) ? string.Empty : $"/{trimmed}";
+    }
+
+    private bool IsHttpsRequest()
+    {
+        if (Request.IsHttps)
+        {
+            return true;
+        }
+
+        var forwardedProto = Request.Headers["X-Forwarded-Proto"].FirstOrDefault()?.Split(',')[0].Trim();
+        if (string.Equals(forwardedProto, "https", StringComparison.OrdinalIgnoreCase))
+        {
+            return true;
+        }
+
+        var forwarded = Request.Headers["Forwarded"].FirstOrDefault();
+        if (!string.IsNullOrWhiteSpace(forwarded))
+        {
+            var firstEntry = forwarded.Split(',')[0];
+            foreach (var part in firstEntry.Split(';'))
+            {
+                var kv = part.Split('=', 2);
+                if (kv.Length == 2 &&
+                    kv[0].Trim().Equals("proto", StringComparison.OrdinalIgnoreCase) &&
+                    kv[1].Trim().Trim('"').Equals("https", StringComparison.OrdinalIgnoreCase))
+                {
+                    return true;
+                }
+            }
+        }
+
+        return false;
     }
 
     private ActionResult MapAccessFailure(ShareAccessResultCode code, string? message)
@@ -446,10 +509,10 @@ public class SingleShareGuestController : ControllerBase
         _ => "application/octet-stream"
     };
 
-    private static string LoadEmbeddedPlayerHtml()
+    private static string LoadEmbeddedResource(string relativeName)
     {
         var assembly = Assembly.GetExecutingAssembly();
-        var resourceName = $"{typeof(Plugin).Namespace}.Web.player.html";
+        var resourceName = $"{typeof(Plugin).Namespace}.{relativeName}";
         using var stream = assembly.GetManifestResourceStream(resourceName)
             ?? throw new InvalidOperationException($"Embedded resource '{resourceName}' not found.");
         using var reader = new StreamReader(stream, Encoding.UTF8);

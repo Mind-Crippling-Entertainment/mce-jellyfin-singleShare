@@ -30,17 +30,82 @@ public class SingleShareManagementController : ControllerBase
     private readonly ILibraryManager _libraryManager;
     private readonly IUserManager _userManager;
     private readonly ISessionManager _sessionManager;
+    private readonly IPublicUrlResolver _publicUrlResolver;
 
     public SingleShareManagementController(
         ISingleShareService shareService,
         ILibraryManager libraryManager,
         IUserManager userManager,
-        ISessionManager sessionManager)
+        ISessionManager sessionManager,
+        IPublicUrlResolver publicUrlResolver)
     {
         _shareService = shareService;
         _libraryManager = libraryManager;
         _userManager = userManager;
         _sessionManager = sessionManager;
+        _publicUrlResolver = publicUrlResolver;
+    }
+
+    /// <summary>
+    /// Returns the current user's share permissions and UI integration flags.
+    /// </summary>
+    [HttpGet("Permissions")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public ActionResult<SharePermissionsDto> GetPermissions()
+    {
+        var user = GetCurrentUser();
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        var config = GetConfiguration();
+        var isAdmin = IsAdministrator(user);
+        var canCreate = CanUserCreateShares(user, isAdmin, config);
+        var maxHours = Math.Clamp(config.MaxExpirationHours, 1, 720);
+        var defaultHours = Math.Clamp(config.DefaultExpirationHours, 1, maxHours);
+        var idleMinutes = Math.Clamp(config.IdleTimeoutMinutes, 5, 1440);
+
+        return Ok(new SharePermissionsDto
+        {
+            Enabled = config.Enabled,
+            CanCreateShares = canCreate,
+            IsAdministrator = isAdmin,
+            EnableBrowseShareButtons = canCreate && config.EnableBrowseShareButtons,
+            EnablePlayerShareButton = canCreate && config.EnablePlayerShareButton,
+            AllowDownloads = config.AllowDownloads,
+            DefaultExpirationHours = defaultHours,
+            MaxExpirationHours = maxHours,
+            IdleTimeoutMinutes = idleMinutes
+        });
+    }
+
+    /// <summary>
+    /// Returns the resolved public share base URL and remote access status for the management UI.
+    /// </summary>
+    [HttpGet("ServerInfo")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    public async Task<ActionResult<ShareServerInfoDto>> GetServerInfo(CancellationToken cancellationToken)
+    {
+        var user = GetCurrentUser();
+        if (user is null)
+        {
+            return Unauthorized();
+        }
+
+        var config = GetConfiguration();
+        var resolved = await _publicUrlResolver.ResolvePublicBaseUrlAsync(Request, cancellationToken).ConfigureAwait(false);
+        return Ok(new ShareServerInfoDto
+        {
+            ResolvedBaseUrl = resolved.BaseUrl,
+            UrlSource = resolved.Source.ToString(),
+            IsLocalAddress = resolved.IsLocalAddress,
+            RemoteAccessEnabled = _publicUrlResolver.IsRemoteAccessEnabled(),
+            HasConfiguredPublicBaseUrl = !string.IsNullOrWhiteSpace(config.PublicBaseUrl),
+            AutoDetectPublicIp = config.AutoDetectPublicIp
+        });
     }
 
     /// <summary>
@@ -130,7 +195,7 @@ public class SingleShareManagementController : ControllerBase
     [HttpGet("Shares")]
     [ProducesResponseType(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
-    public ActionResult<IReadOnlyList<ShareSummaryDto>> ListShares()
+    public async Task<ActionResult<IReadOnlyList<ShareSummaryDto>>> ListShares(CancellationToken cancellationToken)
     {
         var user = GetCurrentUser();
         if (user is null)
@@ -141,9 +206,9 @@ public class SingleShareManagementController : ControllerBase
         var isAdmin = IsAdministrator(user);
         var shares = _shareService.ListShares(isAdmin ? null : user.Id);
         var now = DateTimeOffset.UtcNow;
-        var baseUrl = ResolvePublicBaseUrl();
+        var resolvedUrl = await _publicUrlResolver.ResolvePublicBaseUrlAsync(Request, cancellationToken).ConfigureAwait(false);
 
-        var dtos = shares.Select(s => ToSummaryDto(s, baseUrl, now)).ToList();
+        var dtos = shares.Select(s => ToSummaryDto(s, resolvedUrl, now)).ToList();
         return Ok(dtos);
     }
 
@@ -156,7 +221,9 @@ public class SingleShareManagementController : ControllerBase
     [ProducesResponseType(StatusCodes.Status401Unauthorized)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
-    public ActionResult<ShareSummaryDto> CreateShare([FromBody] CreateShareRequest request)
+    public async Task<ActionResult<ShareSummaryDto>> CreateShare(
+        [FromBody] CreateShareRequest request,
+        CancellationToken cancellationToken)
     {
         var config = GetConfiguration();
         if (!config.Enabled)
@@ -171,9 +238,9 @@ public class SingleShareManagementController : ControllerBase
         }
 
         var isAdmin = IsAdministrator(user);
-        if (!isAdmin && !config.AllowNonAdminUsers)
+        if (!CanUserCreateShares(user, isAdmin, config))
         {
-            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Only administrators are allowed to create share links on this server." });
+            return StatusCode(StatusCodes.Status403Forbidden, new { error = "Your account does not have permission to create share links on this server." });
         }
 
         if (request.ItemId == Guid.Empty)
@@ -222,7 +289,8 @@ public class SingleShareManagementController : ControllerBase
                 MaxActiveSharesForUser = isAdmin ? 0 : config.MaxActiveSharesPerUser
             });
 
-            var dto = ToSummaryDto(share, ResolvePublicBaseUrl(), DateTimeOffset.UtcNow);
+            var resolvedUrl = await _publicUrlResolver.ResolvePublicBaseUrlAsync(Request, cancellationToken).ConfigureAwait(false);
+            var dto = ToSummaryDto(share, resolvedUrl, DateTimeOffset.UtcNow);
             return Created(dto.ShareUrl, dto);
         }
         catch (InvalidOperationException ex)
@@ -361,23 +429,19 @@ public class SingleShareManagementController : ControllerBase
         return user.Permissions.Any(p => p.Kind == PermissionKind.IsAdministrator && p.Value);
     }
 
+    internal static bool CanUserCreateShares(User user, bool isAdmin, PluginConfiguration config)
+    {
+        return SharePermissionEvaluator.CanUserCreateShares(
+            user.Id,
+            isAdmin,
+            config.Enabled,
+            config.AllowNonAdminUsers,
+            config.AllowedUserIds);
+    }
+
     private static PluginConfiguration GetConfiguration()
     {
         return Plugin.Instance?.Configuration ?? new PluginConfiguration();
-    }
-
-    private string ResolvePublicBaseUrl()
-    {
-        var configured = GetConfiguration().PublicBaseUrl?.Trim().TrimEnd('/');
-        if (!string.IsNullOrEmpty(configured))
-        {
-            return configured;
-        }
-
-        var scheme = Request.Scheme;
-        var host = Request.Host.Value;
-        var pathBase = Request.PathBase.Value?.TrimEnd('/') ?? string.Empty;
-        return $"{scheme}://{host}{pathBase}";
     }
 
     private static string BuildDisplayName(BaseItem item)
@@ -425,10 +489,15 @@ public class SingleShareManagementController : ControllerBase
         return dto;
     }
 
-    private static ShareSummaryDto ToSummaryDto(ShareSession share, string baseUrl, DateTimeOffset now) => new()
+    private static ShareSummaryDto ToSummaryDto(ShareSession share, ResolvedShareBaseUrl resolvedUrl, DateTimeOffset now) => new()
     {
         Id = share.Id,
-        ShareUrl = $"{baseUrl}/SingleShare/Watch/{share.Token}",
+        ShareUrl = $"{resolvedUrl.BaseUrl}/SingleShare/Watch/{share.Token}",
+        LocalShareUrl = string.IsNullOrEmpty(resolvedUrl.LocalFallbackUrl)
+            ? null
+            : $"{resolvedUrl.LocalFallbackUrl}/SingleShare/Watch/{share.Token}",
+        IsLocalAddress = resolvedUrl.IsLocalAddress,
+        PublicUrlSource = resolvedUrl.Source.ToString(),
         ItemId = share.ItemId,
         ItemName = share.ItemName,
         ItemType = share.ItemType,

@@ -8,6 +8,14 @@
     "category": "General",
     "versions": [
       {
+        "version": "1.0.0.1",
+        "changelog": "Initial release of Single Session Share plugin.",
+        "targetAbi": "12.4",
+        "sourceUrl": "https://github.com/Mind-Crippling-Entertainment/mce-jellyfin-singleShare/releases/download/1.0.0.1/SingleSessionShare_1.0.0.1.zip",
+        "checksum": "c78e4449f36dfa6d28305378ecdc625b",
+        "timestamp": "2026-12-25T00:17:18Z"
+      },
+      {
         "version": "1.0.0.0",
         "changelog": "Initial release of Single Session Share plugin.",
         "targetAbi": "12.4",

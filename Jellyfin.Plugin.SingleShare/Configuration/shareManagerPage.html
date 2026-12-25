@@ -65,6 +65,24 @@
                 vertical-align: middle;
             }
             .ss-muted { opacity: 0.75; font-size: 0.88em; }
+            .ss-banner {
+                border-radius: 6px;
+                padding: 0.85em 1em;
+                margin-bottom: 1.25em;
+                font-size: 0.92em;
+                display: none;
+            }
+            .ss-banner-info {
+                background: rgba(0, 164, 220, 0.1);
+                border: 1px solid rgba(0, 164, 220, 0.35);
+            }
+            .ss-banner-warn {
+                background: rgba(245, 158, 11, 0.14);
+                border: 1px solid rgba(245, 158, 11, 0.45);
+            }
+            .ss-banner code {
+                word-break: break-all;
+            }
         </style>
 
         <div data-role="content">
@@ -75,6 +93,9 @@
                 <p class="ss-muted" style="margin-bottom: 1.5em;">
                     Generate a temporary, one-session link for a movie, episode, season, or series without creating a Jellyfin account. The first viewer locks the session; anyone else opening the link is blocked.
                 </p>
+
+                <div id="ssServerInfoBanner" class="ss-banner"></div>
+                <div id="ssRemoteAccessBanner" class="ss-banner ss-banner-warn"></div>
 
                 <!-- Currently Watching Quick-Share -->
                 <div class="ss-card">
@@ -133,10 +154,14 @@
                     </div>
 
                     <div id="ssCreatedBox" class="ss-url-box">
-                        <strong>Single-Session Share Link Ready:</strong>
+                        <strong id="ssCreatedHeading">Single-Session Share Link Ready:</strong>
                         <code id="ssCreatedUrl"></code>
+                        <div id="ssCreatedNote" class="ss-muted" style="margin-bottom: 0.6em;"></div>
                         <button id="ssCopyCreatedBtn" type="button" is="emby-button" class="raised button-submit emby-button">
                             <span>Copy Link</span>
+                        </button>
+                        <button id="ssCopyLocalBtn" type="button" is="emby-button" class="raised emby-button" style="display: none; margin-left: 0.5em;">
+                            <span>Copy Local LAN Link</span>
                         </button>
                     </div>
                 </div>
@@ -173,6 +198,7 @@
             (function () {
                 const page = document.querySelector('#SingleShareManagerPage');
                 let selectedItem = null;
+                let lastCreatedLocalUrl = null;
 
                 function apiFetch(path, options) {
                     const url = ApiClient.getUrl(path);
@@ -229,6 +255,51 @@
                     } else {
                         window.prompt('Copy share link:', text);
                     }
+                }
+
+                function describeUrlSource(source) {
+                    switch (source) {
+                        case 'Configured': return 'configured Public Base URL';
+                        case 'JellyfinNetworkConfig': return 'Jellyfin Networking settings';
+                        case 'ForwardedHeaders': return 'reverse proxy headers';
+                        case 'Request': return 'current public address';
+                        case 'RememberedPublicOrigin': return 'previously seen public address';
+                        case 'DetectedPublicIp': return 'auto-detected public IP';
+                        default: return 'local address fallback';
+                    }
+                }
+
+                function loadServerInfo() {
+                    const infoBanner = page.querySelector('#ssServerInfoBanner');
+                    const remoteBanner = page.querySelector('#ssRemoteAccessBanner');
+                    apiFetch('SingleShare/Api/ServerInfo', { method: 'GET' })
+                        .then(function (info) {
+                            if (!info) return;
+                            if (info.IsLocalAddress) {
+                                infoBanner.className = 'ss-banner ss-banner-warn';
+                                infoBanner.innerHTML =
+                                    '<strong>Local network address detected:</strong> Share links are currently using <code>' + escapeHtml(info.ResolvedBaseUrl) + '</code>, which is only reachable on your local network. ' +
+                                    'To share streams with anyone over the internet, set a <strong>Public base URL</strong> in <strong>Dashboard &rarr; Plugins &rarr; Single Session Share</strong> (or enable automatic public IP detection).';
+                            } else {
+                                infoBanner.className = 'ss-banner ss-banner-info';
+                                infoBanner.innerHTML =
+                                    '<strong>Public share address:</strong> <code>' + escapeHtml(info.ResolvedBaseUrl) + '</code> ' +
+                                    '<span class="ss-muted">(' + escapeHtml(describeUrlSource(info.UrlSource)) + ')</span>';
+                            }
+                            infoBanner.style.display = 'block';
+
+                            if (info.RemoteAccessEnabled === false) {
+                                remoteBanner.innerHTML =
+                                    '<strong>Remote connections are disabled in Jellyfin:</strong> External viewers will not be able to reach share links until <strong>Allow remote connections to this server</strong> is enabled in <strong>Dashboard &rarr; Networking</strong>.';
+                                remoteBanner.style.display = 'block';
+                            } else {
+                                remoteBanner.style.display = 'none';
+                            }
+                        })
+                        .catch(function () {
+                            infoBanner.style.display = 'none';
+                            remoteBanner.style.display = 'none';
+                        });
                 }
 
                 function loadNowPlaying() {
@@ -310,7 +381,20 @@
                         Dashboard.hideLoadingMsg();
                         const box = page.querySelector('#ssCreatedBox');
                         const urlEl = page.querySelector('#ssCreatedUrl');
+                        const noteEl = page.querySelector('#ssCreatedNote');
+                        const localBtn = page.querySelector('#ssCopyLocalBtn');
                         urlEl.textContent = share.ShareUrl;
+                        lastCreatedLocalUrl = share.LocalShareUrl || null;
+
+                        if (share.IsLocalAddress) {
+                            noteEl.textContent = 'Warning: Only a local network address could be resolved. Configure Public Base URL in plugin settings to share externally.';
+                        } else if (share.PublicUrlSource === 'DetectedPublicIp') {
+                            noteEl.textContent = 'Resolved using your server\'s public IP so anyone can open it (make sure your Jellyfin port is forwarded, or set a custom domain in plugin settings).';
+                        } else {
+                            noteEl.textContent = 'Public link ready to share with anyone.';
+                        }
+
+                        localBtn.style.display = lastCreatedLocalUrl ? 'inline-flex' : 'none';
                         box.style.display = 'block';
                         loadShares();
                     }).catch(function (err) {
@@ -389,8 +473,14 @@
                 page.querySelector('#ssCopyCreatedBtn').addEventListener('click', function () {
                     copyText(page.querySelector('#ssCreatedUrl').textContent);
                 });
+                page.querySelector('#ssCopyLocalBtn').addEventListener('click', function () {
+                    if (lastCreatedLocalUrl) {
+                        copyText(lastCreatedLocalUrl);
+                    }
+                });
 
                 page.addEventListener('pageshow', function () {
+                    loadServerInfo();
                     loadNowPlaying();
                     loadShares();
                 });

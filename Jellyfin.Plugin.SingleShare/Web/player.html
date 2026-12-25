@@ -268,8 +268,11 @@
 
     <script>
         (function () {
+            const watchMatch = window.location.pathname.match(/^(.*?)\/SingleShare\/Watch\/([^\/]+)\/?$/i);
+            const basePath = watchMatch ? watchMatch[1].replace(/\/+$/, '') : '';
             const pathParts = window.location.pathname.split('/').filter(Boolean);
-            const token = decodeURIComponent(pathParts[pathParts.length - 1] || '');
+            const token = decodeURIComponent(watchMatch ? watchMatch[2] : (pathParts[pathParts.length - 1] || ''));
+            const guestApiBase = basePath + '/SingleShare/Guest/' + encodeURIComponent(token);
 
             const loadingView = document.getElementById('loadingView');
             const pinView = document.getElementById('pinView');
@@ -425,7 +428,7 @@
                 updateCountdown();
                 countdownTimer = setInterval(updateCountdown, 1000);
                 heartbeatTimer = setInterval(function () {
-                    fetch('/SingleShare/Guest/' + encodeURIComponent(token) + '/Status', {
+                    fetch(guestApiBase + '/Status', {
                         method: 'GET',
                         credentials: 'same-origin'
                     }).then(async function (res) {
@@ -441,7 +444,7 @@
             }
 
             function claimShare(pin) {
-                fetch('/SingleShare/Guest/' + encodeURIComponent(token) + '/Claim', {
+                fetch(guestApiBase + '/Claim', {
                     method: 'POST',
                     credentials: 'same-origin',
                     headers: { 'Content-Type': 'application/json' },
@@ -491,7 +494,7 @@
                 if (!window.confirm('End your session now? This share link will be permanently closed.')) {
                     return;
                 }
-                fetch('/SingleShare/Guest/' + encodeURIComponent(token) + '/End', {
+                fetch(guestApiBase + '/End', {
                     method: 'POST',
                     credentials: 'same-origin'
                 }).finally(function () {

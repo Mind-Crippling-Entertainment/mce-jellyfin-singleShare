@@ -24,6 +24,13 @@
     <EmbeddedResource Include="Configuration\configPage.html" />
     <EmbeddedResource Include="Configuration\shareManagerPage.html" />
     <EmbeddedResource Include="Web\player.html" />
+    <EmbeddedResource Include="Web\client.js" />
+  </ItemGroup>
+
+  <ItemGroup>
+    <AssemblyAttribute Include="System.Runtime.CompilerServices.InternalsVisibleToAttribute">
+      <_Parameter1>Jellyfin.Plugin.SingleShare.Tests</_Parameter1>
+    </AssemblyAttribute>
   </ItemGroup>
 
   <Import Project="..\build\UpdateManifest.targets" />
