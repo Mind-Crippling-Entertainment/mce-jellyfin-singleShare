@@ -146,12 +146,7 @@ public sealed class WebClientInjectionMiddleware
     private static bool ShouldInjectFromPluginConfiguration()
     {
         var config = Plugin.Instance?.Configuration;
-        if (config is null)
-        {
-            return true;
-        }
-
-        return config.Enabled && (config.EnableBrowseShareButtons || config.EnablePlayerShareButton);
+        return config?.Enabled ?? true;
     }
 
     private static async Task<string> ReadDecodedHtmlAsync(

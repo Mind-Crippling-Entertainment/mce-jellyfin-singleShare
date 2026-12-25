@@ -219,6 +219,32 @@ public class GuestSessionStatusDto
 }
 
 /// <summary>
+/// Admin view of a specific Jellyfin user's Single Session Share permission.
+/// </summary>
+public class UserSharePermissionDto
+{
+    public Guid UserId { get; set; }
+
+    public string UserName { get; set; } = string.Empty;
+
+    public bool IsAdministrator { get; set; }
+
+    public bool CanCreateShares { get; set; }
+
+    public bool AllowAllNonAdminUsersByDefault { get; set; }
+
+    public bool PluginEnabled { get; set; }
+}
+
+/// <summary>
+/// Request payload for an administrator to grant or revoke share permission for a specific user.
+/// </summary>
+public class UpdateUserSharePermissionRequest
+{
+    public bool CanCreateShares { get; set; }
+}
+
+/// <summary>
 /// Describes the current user's share permissions and default creation limits for the web UI.
 /// </summary>
 public class SharePermissionsDto

@@ -12,6 +12,7 @@ using MediaBrowser.Model.Entities;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Logging;
 
 namespace Jellyfin.Plugin.SingleShare.Api;
 
@@ -29,13 +30,16 @@ public class SingleShareGuestController : ControllerBase
 
     private readonly ISingleShareService _shareService;
     private readonly ILibraryManager _libraryManager;
+    private readonly ILogger<SingleShareGuestController> _logger;
 
     public SingleShareGuestController(
         ISingleShareService shareService,
-        ILibraryManager libraryManager)
+        ILibraryManager libraryManager,
+        ILogger<SingleShareGuestController> logger)
     {
         _shareService = shareService;
         _libraryManager = libraryManager;
+        _logger = logger;
     }
 
     /// <summary>
@@ -98,6 +102,7 @@ public class SingleShareGuestController : ControllerBase
 
         var share = result.Share;
         var pathBase = GetEffectivePathBase();
+        var cookiePath = GetCookiePath(pathBase);
         if (!string.IsNullOrEmpty(result.NewSessionSecret))
         {
             Response.Cookies.Append(
@@ -109,7 +114,7 @@ public class SingleShareGuestController : ControllerBase
                     Secure = IsHttpsRequest(),
                     SameSite = SameSiteMode.Lax,
                     IsEssential = true,
-                    Path = $"{pathBase}/SingleShare",
+                    Path = cookiePath,
                     Expires = share.ExpiresAtUtc
                 });
         }
@@ -172,7 +177,7 @@ public class SingleShareGuestController : ControllerBase
             return Unauthorized();
         }
 
-        Response.Cookies.Delete(cookieName, new CookieOptions { Path = $"{GetEffectivePathBase()}/SingleShare" });
+        Response.Cookies.Delete(cookieName, new CookieOptions { Path = GetCookiePath(GetEffectivePathBase()) });
         return NoContent();
     }
 
@@ -180,6 +185,7 @@ public class SingleShareGuestController : ControllerBase
     /// Streams a video item strictly within the active single session's allowed scope, with HTTP Range support.
     /// </summary>
     [HttpGet("Guest/{token}/Stream/{itemId:guid}")]
+    [HttpHead("Guest/{token}/Stream/{itemId:guid}")]
     public IActionResult StreamItem(string token, Guid itemId, [FromQuery] bool download = false)
     {
         if (!IsPluginEnabled())
@@ -198,12 +204,19 @@ public class SingleShareGuestController : ControllerBase
 
         if (!validation.IsSuccess || validation.Share is null)
         {
+            _logger.LogWarning(
+                "Guest stream denied for item {ItemId}: {Code} (cookiePresent={HasCookie}, isHttps={IsHttps})",
+                itemId,
+                validation.Code,
+                !string.IsNullOrEmpty(cookieSecret),
+                IsHttpsRequest());
             return MapAccessFailure(validation.Code, validation.ErrorMessage);
         }
 
         var item = _libraryManager.GetItemById(itemId);
         if (item is null || string.IsNullOrEmpty(item.Path) || !System.IO.File.Exists(item.Path))
         {
+            _logger.LogWarning("Guest stream file missing for item {ItemId} (path={Path})", itemId, item?.Path);
             return NotFound();
         }
 
@@ -483,6 +496,8 @@ public class SingleShareGuestController : ControllerBase
     }
 
     private static string GetCookieName(Guid shareId) => $"jf_singleshare_{shareId:N}";
+
+    private static string GetCookiePath(string pathBase) => string.IsNullOrEmpty(pathBase) ? "/" : pathBase;
 
     private static bool IsPluginEnabled() => GetConfiguration().Enabled;
 

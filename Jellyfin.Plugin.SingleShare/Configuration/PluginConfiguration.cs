@@ -26,6 +26,12 @@ public class PluginConfiguration : BasePluginConfiguration
     public List<string> AllowedUserIds { get; set; } = [];
 
     /// <summary>
+    /// Gets or sets specific non-administrator Jellyfin user IDs explicitly denied permission
+    /// to create shares even when <see cref="AllowNonAdminUsers"/> is true.
+    /// </summary>
+    public List<string> DeniedUserIds { get; set; } = [];
+
+    /// <summary>
     /// Gets or sets a value indicating whether authorized users see quick-share buttons directly
     /// in Jellyfin's browse lists, item menus, and detail pages.
     /// </summary>

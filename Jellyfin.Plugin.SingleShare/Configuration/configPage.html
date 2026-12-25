@@ -24,17 +24,36 @@
             }
             .ss-users-grid {
                 display: grid;
-                grid-template-columns: repeat(auto-fill, minmax(210px, 1fr));
-                gap: 0.4em 1em;
-                margin-top: 0.6em;
+                grid-template-columns: repeat(auto-fill, minmax(220px, 1fr));
+                gap: 0.6em 1em;
+                margin-top: 0.8em;
             }
-            .ss-users-disabled {
-                opacity: 0.55;
+            .ss-user-item {
+                display: flex;
+                align-items: center;
+                gap: 0.6em;
+                padding: 0.45em 0.65em;
+                border-radius: 6px;
+                background: rgba(255, 255, 255, 0.03);
+                border: 1px solid rgba(255, 255, 255, 0.08);
+                cursor: pointer;
+                user-select: none;
+            }
+            .ss-user-item:hover {
+                border-color: rgba(0, 164, 220, 0.5);
+            }
+            .ss-user-checkbox {
+                width: 18px;
+                height: 18px;
+                margin: 0;
+                accent-color: #00a4dc;
+                cursor: pointer;
+                flex-shrink: 0;
             }
             .ss-user-admin-tag {
                 font-size: 0.78em;
-                opacity: 0.75;
-                margin-left: 0.35em;
+                opacity: 0.7;
+                margin-left: auto;
             }
         </style>
         <div data-role="content">
@@ -44,7 +63,7 @@
                         <h2 class="sectionTitle">Single Session Share Settings</h2>
                     </div>
                     <p class="fieldDescription" style="margin-bottom: 1.5em;">
-                        Configure how temporary, single-session share links behave and which Jellyfin users are allowed to create them directly from browse lists, item pages, or the video player. Guests never receive a Jellyfin login or API key; the first viewer claims an exclusive session cookie locked to the shared item or series.
+                        Configure how temporary, single-session share links behave and which Jellyfin users are allowed to create them directly from browse lists, item pages, or the video player. You can also toggle each user's share permission directly inside <strong>Dashboard &rarr; Users</strong>.
                     </p>
 
                     <div class="checkboxContainer checkboxContainer-withDescription">
@@ -60,27 +79,27 @@
                     <div class="checkboxContainer checkboxContainer-withDescription">
                         <label class="emby-checkbox-label">
                             <input id="AllowNonAdminUsers" name="AllowNonAdminUsers" type="checkbox" is="emby-checkbox" />
-                            <span>Allow ALL non-administrator users to create shares</span>
+                            <span>Allow new/unlisted non-administrator users to create shares by default</span>
                         </label>
                         <div class="fieldDescription checkboxFieldDescription">
-                            When checked, every Jellyfin user can create shares for media they have permission to view. Uncheck this to grant share permission only to specific users selected below.
+                            When checked, non-admin users are allowed by default unless unchecked below (or in Dashboard &rarr; Users). Uncheck to require explicit per-user opt-in.
                         </div>
                     </div>
 
                     <div id="AllowedUsersBox" class="ss-users-box">
                         <div class="ss-users-header">
-                            <strong>Users Granted Share Permission</strong>
-                            <div id="AllowedUsersQuickActions" style="display: flex; gap: 0.5em;">
+                            <strong>Per-User Share Permissions</strong>
+                            <div style="display: flex; gap: 0.5em;">
                                 <button id="SelectAllUsersBtn" type="button" is="emby-button" class="raised emby-button">
-                                    <span>Select All</span>
+                                    <span>Allow All Users</span>
                                 </button>
                                 <button id="ClearAllUsersBtn" type="button" is="emby-button" class="raised emby-button">
-                                    <span>Clear All</span>
+                                    <span>Revoke All Non-Admins</span>
                                 </button>
                             </div>
                         </div>
                         <div id="AllowedUsersHint" class="fieldDescription">
-                            Administrators always have permission to create shares.
+                            Check or uncheck any existing user below to grant or revoke their ability to create share links. Administrators always have access.
                         </div>
                         <div id="AllowedUsersList" class="ss-users-grid">
                             <span class="fieldDescription">Loading Jellyfin users...</span>
@@ -175,33 +194,16 @@
                     return String(id || '').replace(/-/g, '').toLowerCase();
                 }
 
-                function updateUsersSectionState() {
-                    const allowAll = page.querySelector('#AllowNonAdminUsers').checked;
-                    const box = page.querySelector('#AllowedUsersBox');
-                    const hint = page.querySelector('#AllowedUsersHint');
-                    box.classList.toggle('ss-users-disabled', allowAll);
-                    if (allowAll) {
-                        hint.textContent = 'All non-administrator users are currently allowed. Uncheck the option above to restrict sharing to only the specific users selected below. Administrators always have access.';
-                    } else {
-                        hint.textContent = 'Only administrators and the specific users checked below can create share links or see Share buttons in browse lists and the video player.';
-                    }
-                    page.querySelectorAll('.ss-user-checkbox').forEach(function (cb) {
-                        cb.disabled = allowAll;
-                    });
-                    page.querySelector('#SelectAllUsersBtn').disabled = allowAll;
-                    page.querySelector('#ClearAllUsersBtn').disabled = allowAll;
-                }
-
-                function renderUsersList(users, allowedIds) {
+                function renderUsersList(users, allowAllByDefault, allowedIds, deniedIds) {
                     const container = page.querySelector('#AllowedUsersList');
                     const allowedSet = new Set((allowedIds || []).map(normalizeGuid));
+                    const deniedSet = new Set((deniedIds || []).map(normalizeGuid));
                     const nonAdmins = (users || []).filter(function (u) {
                         return !(u.Policy && u.Policy.IsAdministrator);
                     });
 
                     if (nonAdmins.length === 0) {
                         container.innerHTML = '<span class="fieldDescription">No non-administrator Jellyfin users found. Administrators always have share access.</span>';
-                        updateUsersSectionState();
                         return;
                     }
 
@@ -211,33 +213,26 @@
                     });
 
                     nonAdmins.forEach(function (user) {
-                        const wrapper = document.createElement('div');
-                        wrapper.className = 'checkboxContainer';
-                        wrapper.style.marginBottom = '0.2em';
+                        const normId = normalizeGuid(user.Id);
+                        const canShare = !deniedSet.has(normId) && (allowAllByDefault || allowedSet.has(normId));
 
                         const label = document.createElement('label');
-                        label.className = 'emby-checkbox-label';
+                        label.className = 'ss-user-item';
 
                         const input = document.createElement('input');
                         input.type = 'checkbox';
-                        input.setAttribute('is', 'emby-checkbox');
                         input.className = 'ss-user-checkbox';
                         input.value = user.Id;
-                        input.checked = allowedSet.has(normalizeGuid(user.Id));
+                        input.checked = canShare;
 
                         const span = document.createElement('span');
                         span.textContent = user.Name || user.Id;
 
                         label.appendChild(input);
                         label.appendChild(span);
-                        wrapper.appendChild(label);
-                        container.appendChild(wrapper);
+                        container.appendChild(label);
                     });
-
-                    updateUsersSectionState();
                 }
-
-                page.querySelector('#AllowNonAdminUsers').addEventListener('change', updateUsersSectionState);
 
                 page.querySelector('#SelectAllUsersBtn').addEventListener('click', function () {
                     page.querySelectorAll('.ss-user-checkbox').forEach(function (cb) { cb.checked = true; });
@@ -255,9 +250,10 @@
                     ]).then(function (results) {
                         const config = results[0] || {};
                         const users = results[1] || [];
+                        const allowAllByDefault = config.AllowNonAdminUsers !== false;
 
                         page.querySelector('#Enabled').checked = config.Enabled !== false;
-                        page.querySelector('#AllowNonAdminUsers').checked = config.AllowNonAdminUsers !== false;
+                        page.querySelector('#AllowNonAdminUsers').checked = allowAllByDefault;
                         page.querySelector('#EnableBrowseShareButtons').checked = config.EnableBrowseShareButtons !== false;
                         page.querySelector('#EnablePlayerShareButton').checked = config.EnablePlayerShareButton !== false;
                         page.querySelector('#AllowDownloads').checked = !!config.AllowDownloads;
@@ -268,7 +264,7 @@
                         page.querySelector('#PublicBaseUrl').value = config.PublicBaseUrl || '';
                         page.querySelector('#AutoDetectPublicIp').checked = config.AutoDetectPublicIp !== false;
 
-                        renderUsersList(users, config.AllowedUserIds || []);
+                        renderUsersList(users, allowAllByDefault, config.AllowedUserIds || [], config.DeniedUserIds || []);
                         Dashboard.hideLoadingMsg();
                     });
                 });
@@ -278,8 +274,9 @@
                     Dashboard.showLoadingMsg();
 
                     ApiClient.getPluginConfiguration(pluginId).then(function (config) {
+                        const allowAllByDefault = page.querySelector('#AllowNonAdminUsers').checked;
                         config.Enabled = page.querySelector('#Enabled').checked;
-                        config.AllowNonAdminUsers = page.querySelector('#AllowNonAdminUsers').checked;
+                        config.AllowNonAdminUsers = allowAllByDefault;
                         config.EnableBrowseShareButtons = page.querySelector('#EnableBrowseShareButtons').checked;
                         config.EnablePlayerShareButton = page.querySelector('#EnablePlayerShareButton').checked;
                         config.AllowDownloads = page.querySelector('#AllowDownloads').checked;
@@ -290,13 +287,18 @@
                         config.PublicBaseUrl = (page.querySelector('#PublicBaseUrl').value || '').trim();
                         config.AutoDetectPublicIp = page.querySelector('#AutoDetectPublicIp').checked;
 
-                        const selectedUserIds = [];
+                        const allowedUserIds = [];
+                        const deniedUserIds = [];
                         page.querySelectorAll('.ss-user-checkbox').forEach(function (cb) {
-                            if (cb.checked && cb.value) {
-                                selectedUserIds.push(cb.value);
+                            if (!cb.value) return;
+                            if (cb.checked) {
+                                allowedUserIds.push(cb.value);
+                            } else if (allowAllByDefault) {
+                                deniedUserIds.push(cb.value);
                             }
                         });
-                        config.AllowedUserIds = selectedUserIds;
+                        config.AllowedUserIds = allowedUserIds;
+                        config.DeniedUserIds = deniedUserIds;
 
                         ApiClient.updatePluginConfiguration(pluginId, config).then(function (result) {
                             Dashboard.processPluginConfigurationUpdateResult(result);

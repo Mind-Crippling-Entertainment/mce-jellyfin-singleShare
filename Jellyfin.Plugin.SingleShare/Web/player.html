@@ -131,6 +131,16 @@
             border: 1px solid var(--border);
             box-shadow: 0 20px 50px rgba(0, 0, 0, 0.6);
         }
+        .playback-alert {
+            margin-top: 1rem;
+            padding: 0.9rem 1.1rem;
+            border-radius: 8px;
+            background: rgba(220, 38, 38, 0.16);
+            border: 1px solid rgba(220, 38, 38, 0.45);
+            color: #fecaca;
+            font-size: 0.92rem;
+            line-height: 1.5;
+        }
         video {
             width: 100%;
             max-height: 72vh;
@@ -246,8 +256,9 @@
         <!-- Player State -->
         <div id="playerView" class="hidden">
             <div class="player-shell">
-                <video id="videoPlayer" controls playsinline preload="metadata" crossorigin="use-credentials"></video>
+                <video id="videoPlayer" controls playsinline preload="metadata"></video>
             </div>
+            <div id="playbackErrorBanner" class="playback-alert hidden"></div>
 
             <div class="meta-section">
                 <div class="meta-header">
@@ -280,6 +291,7 @@
             const playerView = document.getElementById('playerView');
             const sessionControls = document.getElementById('sessionControls');
             const videoPlayer = document.getElementById('videoPlayer');
+            const playbackErrorBanner = document.getElementById('playbackErrorBanner');
             const countdownPill = document.getElementById('countdownPill');
             const downloadLink = document.getElementById('downloadLink');
 
@@ -288,6 +300,71 @@
             let effectiveExpiryMs = 0;
             let heartbeatTimer = null;
             let countdownTimer = null;
+
+            function pick(obj, pascalKey, camelKey) {
+                if (!obj) return undefined;
+                if (obj[pascalKey] !== undefined) return obj[pascalKey];
+                return obj[camelKey];
+            }
+
+            function normalizeSubtitle(sub) {
+                return {
+                    index: pick(sub, 'Index', 'index'),
+                    language: pick(sub, 'Language', 'language') || 'und',
+                    displayTitle: pick(sub, 'DisplayTitle', 'displayTitle') || '',
+                    isDefault: !!pick(sub, 'IsDefault', 'isDefault'),
+                    url: pick(sub, 'Url', 'url') || ''
+                };
+            }
+
+            function normalizePlayableItem(item) {
+                const rawSubs = pick(item, 'Subtitles', 'subtitles');
+                return {
+                    id: pick(item, 'Id', 'id'),
+                    name: pick(item, 'Name', 'name') || 'Untitled',
+                    type: pick(item, 'Type', 'type') || '',
+                    overview: pick(item, 'Overview', 'overview') || '',
+                    productionYear: pick(item, 'ProductionYear', 'productionYear'),
+                    seriesName: pick(item, 'SeriesName', 'seriesName'),
+                    seasonNumber: pick(item, 'SeasonNumber', 'seasonNumber'),
+                    episodeNumber: pick(item, 'EpisodeNumber', 'episodeNumber'),
+                    runTimeTicks: pick(item, 'RunTimeTicks', 'runTimeTicks'),
+                    streamUrl: pick(item, 'StreamUrl', 'streamUrl') || '',
+                    downloadUrl: pick(item, 'DownloadUrl', 'downloadUrl') || null,
+                    posterUrl: pick(item, 'PosterUrl', 'posterUrl') || null,
+                    backdropUrl: pick(item, 'BackdropUrl', 'backdropUrl') || null,
+                    subtitles: Array.isArray(rawSubs) ? rawSubs.map(normalizeSubtitle) : []
+                };
+            }
+
+            function normalizeSharePayload(raw) {
+                const rawItems = pick(raw, 'Items', 'items');
+                return {
+                    shareId: pick(raw, 'ShareId', 'shareId'),
+                    title: pick(raw, 'Title', 'title') || '',
+                    itemType: pick(raw, 'ItemType', 'itemType') || '',
+                    scopeType: pick(raw, 'ScopeType', 'scopeType'),
+                    overview: pick(raw, 'Overview', 'overview') || '',
+                    productionYear: pick(raw, 'ProductionYear', 'productionYear'),
+                    posterUrl: pick(raw, 'PosterUrl', 'posterUrl') || null,
+                    backdropUrl: pick(raw, 'BackdropUrl', 'backdropUrl') || null,
+                    allowDownload: !!pick(raw, 'AllowDownload', 'allowDownload'),
+                    expiresAtUtc: pick(raw, 'ExpiresAtUtc', 'expiresAtUtc'),
+                    effectiveExpiresAtUtc: pick(raw, 'EffectiveExpiresAtUtc', 'effectiveExpiresAtUtc'),
+                    idleTimeoutMinutes: pick(raw, 'IdleTimeoutMinutes', 'idleTimeoutMinutes'),
+                    items: Array.isArray(rawItems) ? rawItems.map(normalizePlayableItem) : []
+                };
+            }
+
+            function showPlaybackAlert(message) {
+                if (!message) {
+                    playbackErrorBanner.textContent = '';
+                    playbackErrorBanner.classList.add('hidden');
+                    return;
+                }
+                playbackErrorBanner.textContent = message;
+                playbackErrorBanner.classList.remove('hidden');
+            }
 
             function showOnly(view) {
                 [loadingView, pinView, errorView, playerView].forEach(function (v) {
@@ -331,6 +408,10 @@
             }
 
             function updateCountdown() {
+                if (!Number.isFinite(effectiveExpiryMs) || effectiveExpiryMs <= 0) {
+                    countdownPill.textContent = 'Single session active';
+                    return;
+                }
                 const diff = effectiveExpiryMs - Date.now();
                 if (diff <= 0) {
                     showError('Session Expired', 'This single-session share has expired.');
@@ -343,6 +424,7 @@
                 if (!sharePayload || !sharePayload.items || !sharePayload.items[index]) return;
                 currentIndex = index;
                 const item = sharePayload.items[index];
+                showPlaybackAlert('');
 
                 // Clear old tracks
                 while (videoPlayer.firstChild) {
@@ -434,11 +516,14 @@
                     }).then(async function (res) {
                         if (!res.ok) {
                             const data = await res.json().catch(function () { return {}; });
-                            showError('Session Ended', data.error || 'Your session is no longer active.');
+                            showError('Session Ended', pick(data, 'Error', 'error') || 'Your session is no longer active.');
                             return;
                         }
                         const data = await res.json();
-                        effectiveExpiryMs = new Date(data.effectiveExpiresAtUtc).getTime();
+                        const nextExp = pick(data, 'EffectiveExpiresAtUtc', 'effectiveExpiresAtUtc');
+                        if (nextExp) {
+                            effectiveExpiryMs = new Date(nextExp).getTime();
+                        }
                     }).catch(function () {});
                 }, 60000);
             }
@@ -451,32 +536,40 @@
                     body: JSON.stringify({ pin: pin || null })
                 }).then(async function (res) {
                     const data = await res.json().catch(function () { return {}; });
+                    const code = pick(data, 'Code', 'code');
+                    const errMsg = pick(data, 'Error', 'error');
                     if (!res.ok) {
-                        if (data.code === 'PinRequired') {
+                        if (code === 'PinRequired') {
                             document.getElementById('pinError').classList.add('hidden');
                             showOnly(pinView);
                             document.getElementById('pinInput').focus();
                             return;
                         }
-                        if (data.code === 'InvalidPin') {
+                        if (code === 'InvalidPin') {
                             const errEl = document.getElementById('pinError');
-                            errEl.textContent = data.error || 'Incorrect passcode.';
+                            errEl.textContent = errMsg || 'Incorrect passcode.';
                             errEl.classList.remove('hidden');
                             showOnly(pinView);
                             return;
                         }
-                        if (data.code === 'AlreadyClaimed') {
-                            showError('Already In Use', data.error || 'This single-session link has already been claimed on another browser or device.');
+                        if (code === 'AlreadyClaimed') {
+                            showError('Already In Use', errMsg || 'This single-session link has already been claimed on another browser or device.');
                             return;
                         }
-                        showError('Share Unavailable', data.error || 'This share link is invalid or has expired.');
+                        showError('Share Unavailable', errMsg || 'This share link is invalid or has expired.');
                         return;
                     }
 
-                    sharePayload = data;
-                    effectiveExpiryMs = new Date(data.effectiveExpiresAtUtc).getTime();
+                    sharePayload = normalizeSharePayload(data);
+                    if (!sharePayload.items || sharePayload.items.length === 0) {
+                        showError('Media Unavailable', 'No playable video files were found for this share.');
+                        return;
+                    }
+                    effectiveExpiryMs = sharePayload.effectiveExpiresAtUtc
+                        ? new Date(sharePayload.effectiveExpiresAtUtc).getTime()
+                        : 0;
                     sessionControls.classList.remove('hidden');
-                    renderEpisodes(data.items);
+                    renderEpisodes(sharePayload.items);
                     loadPlayableItem(0);
                     showOnly(playerView);
                     startHeartbeat();
@@ -484,6 +577,33 @@
                     showError('Connection Error', 'Unable to reach the Jellyfin server.');
                 });
             }
+
+            videoPlayer.addEventListener('error', function () {
+                const err = videoPlayer.error;
+                if (!err) return;
+                const item = sharePayload && sharePayload.items ? sharePayload.items[currentIndex] : null;
+                if (err.code === 4) {
+                    showPlaybackAlert(
+                        'Your browser could not play this video directly (MEDIA_ERR_SRC_NOT_SUPPORTED). ' +
+                        'This usually means the file container or codec (for example MKV, HEVC/H.265, AC3, or DTS) is not supported natively by this browser.'
+                    );
+                } else if (err.code === 2) {
+                    showPlaybackAlert('A network error interrupted video playback (MEDIA_ERR_NETWORK). Check your connection or server reachability.');
+                } else if (err.code === 3) {
+                    showPlaybackAlert('The video stream could not be decoded by this browser (MEDIA_ERR_DECODE).');
+                } else {
+                    showPlaybackAlert('Unable to play this video (MediaError code ' + err.code + ').');
+                }
+                if (item && item.streamUrl) {
+                    fetch(item.streamUrl, { method: 'HEAD', credentials: 'same-origin' })
+                        .then(function (res) {
+                            if (!res.ok) {
+                                showPlaybackAlert('Stream request failed with HTTP ' + res.status + '. Check that cookies are enabled and the session is still active.');
+                            }
+                        })
+                        .catch(function () {});
+                }
+            });
 
             document.getElementById('pinForm').addEventListener('submit', function (e) {
                 e.preventDefault();

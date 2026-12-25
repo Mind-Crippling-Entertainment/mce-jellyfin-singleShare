@@ -82,6 +82,107 @@ public class SingleShareManagementController : ControllerBase
     }
 
     /// <summary>
+    /// Gets a specific user's Single Session Share permission (administrators only).
+    /// Used by the checkbox injected into Jellyfin's Admin Dashboard User Editor.
+    /// </summary>
+    [HttpGet("Users/{userId:guid}/Permission")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<UserSharePermissionDto> GetUserPermission(Guid userId)
+    {
+        var currentUser = GetCurrentUser();
+        if (currentUser is null)
+        {
+            return Unauthorized();
+        }
+
+        if (!IsAdministrator(currentUser))
+        {
+            return Forbid();
+        }
+
+        var targetUser = _userManager.GetUserById(userId);
+        if (targetUser is null)
+        {
+            return NotFound(new { error = "User not found." });
+        }
+
+        var config = GetConfiguration();
+        var targetIsAdmin = IsAdministrator(targetUser);
+
+        return Ok(new UserSharePermissionDto
+        {
+            UserId = targetUser.Id,
+            UserName = targetUser.Username,
+            IsAdministrator = targetIsAdmin,
+            CanCreateShares = CanUserCreateShares(targetUser, targetIsAdmin, config),
+            AllowAllNonAdminUsersByDefault = config.AllowNonAdminUsers,
+            PluginEnabled = config.Enabled
+        });
+    }
+
+    /// <summary>
+    /// Grants or revokes Single Session Share permission for a specific existing user (administrators only).
+    /// </summary>
+    [HttpPut("Users/{userId:guid}/Permission")]
+    [ProducesResponseType(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status401Unauthorized)]
+    [ProducesResponseType(StatusCodes.Status403Forbidden)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public ActionResult<UserSharePermissionDto> UpdateUserPermission(
+        Guid userId,
+        [FromBody] UpdateUserSharePermissionRequest request)
+    {
+        var currentUser = GetCurrentUser();
+        if (currentUser is null)
+        {
+            return Unauthorized();
+        }
+
+        if (!IsAdministrator(currentUser))
+        {
+            return Forbid();
+        }
+
+        var targetUser = _userManager.GetUserById(userId);
+        if (targetUser is null)
+        {
+            return NotFound(new { error = "User not found." });
+        }
+
+        var plugin = Plugin.Instance;
+        var config = plugin?.Configuration ?? new PluginConfiguration();
+        var targetIsAdmin = IsAdministrator(targetUser);
+
+        if (!targetIsAdmin)
+        {
+            config.AllowedUserIds ??= [];
+            config.DeniedUserIds ??= [];
+
+            SharePermissionEvaluator.SetUserSharePermission(
+                targetUser.Id,
+                request.CanCreateShares,
+                config.AllowNonAdminUsers,
+                config.AllowedUserIds,
+                config.DeniedUserIds);
+
+            plugin?.SaveConfiguration();
+        }
+
+        return Ok(new UserSharePermissionDto
+        {
+            UserId = targetUser.Id,
+            UserName = targetUser.Username,
+            IsAdministrator = targetIsAdmin,
+            CanCreateShares = CanUserCreateShares(targetUser, targetIsAdmin, config),
+            AllowAllNonAdminUsersByDefault = config.AllowNonAdminUsers,
+            PluginEnabled = config.Enabled
+        });
+    }
+
+    /// <summary>
     /// Returns the resolved public share base URL and remote access status for the management UI.
     /// </summary>
     [HttpGet("ServerInfo")]
@@ -436,7 +537,8 @@ public class SingleShareManagementController : ControllerBase
             isAdmin,
             config.Enabled,
             config.AllowNonAdminUsers,
-            config.AllowedUserIds);
+            config.AllowedUserIds,
+            config.DeniedUserIds);
     }
 
     private static PluginConfiguration GetConfiguration()

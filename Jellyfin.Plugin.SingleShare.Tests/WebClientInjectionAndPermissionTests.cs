@@ -44,6 +44,71 @@ public class WebClientInjectionAndPermissionTests
     }
 
     [Fact]
+    public void PermissionEvaluator_DeniedUserOverridesAllowAllNonAdmins()
+    {
+        var deniedUser = Guid.NewGuid();
+        var normalUser = Guid.NewGuid();
+        var deniedList = new[] { deniedUser.ToString("N") };
+
+        Assert.False(SharePermissionEvaluator.CanUserCreateShares(
+            deniedUser,
+            isAdministrator: false,
+            pluginEnabled: true,
+            allowAllNonAdminUsers: true,
+            allowedUserIds: [],
+            deniedUserIds: deniedList));
+
+        Assert.True(SharePermissionEvaluator.CanUserCreateShares(
+            normalUser,
+            isAdministrator: false,
+            pluginEnabled: true,
+            allowAllNonAdminUsers: true,
+            allowedUserIds: [],
+            deniedUserIds: deniedList));
+
+        // Administrators are always permitted even if their ID appears in deniedUserIds.
+        Assert.True(SharePermissionEvaluator.CanUserCreateShares(
+            deniedUser,
+            isAdministrator: true,
+            pluginEnabled: true,
+            allowAllNonAdminUsers: false,
+            allowedUserIds: [],
+            deniedUserIds: deniedList));
+    }
+
+    [Fact]
+    public void SetUserSharePermission_GrantsAndRevokesAcrossBothDefaultModes()
+    {
+        var userId = Guid.NewGuid();
+        var allowed = new List<string>();
+        var denied = new List<string>();
+
+        // Opt-in mode (AllowAll = false): grant existing user -> added to allowed, not denied
+        SharePermissionEvaluator.SetUserSharePermission(userId, canCreateShares: true, allowAllNonAdminUsers: false, allowed, denied);
+        Assert.True(SharePermissionEvaluator.CanUserCreateShares(userId, false, true, false, allowed, denied));
+        Assert.Single(allowed);
+        Assert.Empty(denied);
+
+        // Opt-in mode: revoke existing user -> removed from allowed
+        SharePermissionEvaluator.SetUserSharePermission(userId, canCreateShares: false, allowAllNonAdminUsers: false, allowed, denied);
+        Assert.False(SharePermissionEvaluator.CanUserCreateShares(userId, false, true, false, allowed, denied));
+        Assert.Empty(allowed);
+        Assert.Empty(denied);
+
+        // Allow-all mode (AllowAll = true): revoke existing user -> added to denied
+        SharePermissionEvaluator.SetUserSharePermission(userId, canCreateShares: false, allowAllNonAdminUsers: true, allowed, denied);
+        Assert.False(SharePermissionEvaluator.CanUserCreateShares(userId, false, true, true, allowed, denied));
+        Assert.Empty(allowed);
+        Assert.Single(denied);
+
+        // Allow-all mode: re-grant existing user -> removed from denied, added to allowed
+        SharePermissionEvaluator.SetUserSharePermission(userId, canCreateShares: true, allowAllNonAdminUsers: true, allowed, denied);
+        Assert.True(SharePermissionEvaluator.CanUserCreateShares(userId, false, true, true, allowed, denied));
+        Assert.Single(allowed);
+        Assert.Empty(denied);
+    }
+
+    [Fact]
     public void PermissionEvaluator_DeniesEveryoneWhenPluginDisabled()
     {
         var userId = Guid.NewGuid();
@@ -187,9 +252,29 @@ public class WebClientInjectionAndPermissionTests
         var js = reader.ReadToEnd();
 
         Assert.Contains("SingleShare/Api/Permissions", js);
+        Assert.Contains("SingleShare/Api/Users/", js);
         Assert.Contains("SingleShare/Api/NowPlaying", js);
         Assert.Contains("SingleShare/Api/Shares", js);
+        Assert.Contains("Allow Single Session Share links", js);
         Assert.Contains(".videoOsdBottom", js);
         Assert.Contains(".cardOverlayButton-br", js);
+    }
+
+    [Fact]
+    public void PlayerHtml_HandlesJellyfinPascalCaseJsonAndVideoErrors()
+    {
+        var assembly = typeof(SharePermissionEvaluator).Assembly;
+        const string resourceName = "Jellyfin.Plugin.SingleShare.Web.player.html";
+        using var stream = assembly.GetManifestResourceStream(resourceName);
+        Assert.NotNull(stream);
+
+        using var reader = new StreamReader(stream, Encoding.UTF8);
+        var html = reader.ReadToEnd();
+
+        Assert.Contains("'Items'", html);
+        Assert.Contains("'StreamUrl'", html);
+        Assert.Contains("'EffectiveExpiresAtUtc'", html);
+        Assert.Contains("MEDIA_ERR_SRC_NOT_SUPPORTED", html);
+        Assert.DoesNotContain("crossorigin=\"use-credentials\"", html);
     }
 }

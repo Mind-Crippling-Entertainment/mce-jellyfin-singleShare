@@ -63,6 +63,8 @@ To publish a new release:
 
 ### Authenticated Management API (`/SingleShare/Api/*`)
 - `GET /SingleShare/Api/Permissions` — Returns the current user's share permissions and UI integration flags.
+- `GET /SingleShare/Api/Users/{userId}/Permission` — Gets a specific user's share permission (admin only, used by the User Editor checkbox).
+- `PUT /SingleShare/Api/Users/{userId}/Permission` — Grants or revokes share permission for an existing user (admin only).
 - `GET /SingleShare/Api/ServerInfo` — Returns the resolved public share base URL, resolution source, and remote-access status.
 - `GET /SingleShare/Api/NowPlaying` — Lists what the authenticated user is currently watching.
 - `GET /SingleShare/Api/Items/Search?query=...` — Searches accessible movies, series, seasons, and episodes.

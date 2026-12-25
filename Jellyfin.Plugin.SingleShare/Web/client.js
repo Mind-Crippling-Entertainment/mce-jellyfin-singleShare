@@ -164,13 +164,34 @@
             '.ss-badge-Ended, .ss-badge-Expired { background: #4b5563; color: #e5e7eb; }',
             '.ss-badge-Revoked { background: #b91c1c; color: #fff; }',
             '.ss-browse-btn { cursor: pointer; }',
-            '.ss-osd-btn { cursor: pointer; }'
+            '.ss-osd-btn { cursor: pointer; }',
+            '.ss-user-edit-perm {',
+            '  margin: 0.9em 0; padding: 0.85em 1em; border-radius: 8px;',
+            '  background: rgba(0, 164, 220, 0.08); border: 1px solid rgba(0, 164, 220, 0.3);',
+            '}',
+            '.ss-user-edit-label {',
+            '  display: flex; align-items: center; gap: 0.65em; cursor: pointer;',
+            '  font-weight: 600; font-size: 0.98em; color: inherit; user-select: none;',
+            '}',
+            '.ss-user-edit-checkbox {',
+            '  width: 18px; height: 18px; margin: 0; accent-color: #00a4dc;',
+            '  cursor: pointer; flex-shrink: 0;',
+            '}',
+            '.ss-user-edit-checkbox:disabled { cursor: not-allowed; opacity: 0.7; }',
+            '.ss-user-edit-status {',
+            '  font-size: 0.8em; font-weight: 600; margin-left: auto;',
+            '  padding: 2px 8px; border-radius: 999px;',
+            '}',
+            '.ss-user-edit-status-ok { background: rgba(21, 128, 61, 0.25); color: #86efac; }',
+            '.ss-user-edit-status-info { background: rgba(0, 164, 220, 0.2); color: #7dd3fc; }',
+            '.ss-user-edit-status-err { background: rgba(220, 38, 38, 0.25); color: #fca5a5; }',
+            '.ss-user-edit-desc { margin: 0.45em 0 0 1.85em; font-size: 0.86em; opacity: 0.8; line-height: 1.4; }'
         ].join('\n');
         document.head.appendChild(style);
     }
 
     function removeInjectedUi() {
-        document.querySelectorAll('.ss-browse-btn, .ss-detail-btn, .ss-osd-btn, .ss-menu-btn').forEach(function (el) {
+        document.querySelectorAll('.ss-browse-btn, .ss-detail-btn, .ss-osd-btn, .ss-menu-btn, .ss-user-edit-perm').forEach(function (el) {
             el.remove();
         });
     }
@@ -811,9 +832,221 @@
         }
     }
 
+    function getEditedUserIdFromLocation() {
+        const candidates = [window.location.hash || '', (window.location.pathname || '') + (window.location.search || '')];
+        for (let i = 0; i < candidates.length; i++) {
+            const loc = candidates[i];
+            if (!/(?:dashboard\/users\/(?:profile|edit)|useredit(?:\.html)?)/i.test(loc)) {
+                continue;
+            }
+            const qIdx = loc.indexOf('?');
+            if (qIdx < 0) continue;
+            const params = new URLSearchParams(loc.slice(qIdx + 1));
+            const rawId = (params.get('userId') || params.get('id') || '').trim();
+            if (/^[0-9a-f]{32}$/i.test(rawId) || /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(rawId)) {
+                return rawId;
+            }
+        }
+        return null;
+    }
+
+    function findUserEditorForm() {
+        const directForms = document.querySelectorAll('.editUserProfileForm, #editUserPage:not(.hide) form, .userEditPage:not(.hide) form');
+        for (let i = 0; i < directForms.length; i++) {
+            const f = directForms[i];
+            if (!f.closest('.hide')) {
+                return f;
+            }
+        }
+
+        // Fallback for MUI / React dashboard user edit forms
+        const allForms = document.querySelectorAll('form');
+        for (let i = 0; i < allForms.length; i++) {
+            const f = allForms[i];
+            if (f.closest('.hide') || f.id === 'SingleShareConfigForm') continue;
+            if (f.querySelector('.chkIsAdmin, .chkEnableContentDownloading, .chkEnablePublicSharing, .chkRemoteAccess, input[name*="IsAdministrator"], input[name*="EnableContentDownloading"]')) {
+                return f;
+            }
+        }
+        return null;
+    }
+
+    function findUserEditorInsertionAnchor(form) {
+        const preferredInputs = form.querySelectorAll('.chkEnablePublicSharing, .chkEnableContentDownloading, .chkRemoteAccess, .chkIsAdmin');
+        for (let i = 0; i < preferredInputs.length; i++) {
+            const container = preferredInputs[i].closest('.checkboxContainer, .MuiFormControlLabel-root, label');
+            if (container && container.parentNode) {
+                return { parent: container.parentNode, afterNode: container };
+            }
+        }
+
+        const anyCheckboxContainer = form.querySelectorAll('.checkboxContainer, .MuiFormControlLabel-root');
+        if (anyCheckboxContainer.length > 0) {
+            const last = anyCheckboxContainer[anyCheckboxContainer.length - 1];
+            if (last && last.parentNode) {
+                return { parent: last.parentNode, afterNode: last };
+            }
+        }
+
+        const submitBtn = form.querySelector('button[type="submit"]');
+        if (submitBtn && submitBtn.parentNode) {
+            return { parent: submitBtn.parentNode, beforeNode: submitBtn };
+        }
+
+        return { parent: form, afterNode: null };
+    }
+
+    function injectAdminUserEditorCheckbox() {
+        if (!permissions || !permissions.IsAdministrator) {
+            return;
+        }
+
+        const editedUserId = getEditedUserIdFromLocation();
+        if (!editedUserId) {
+            return;
+        }
+
+        const form = findUserEditorForm();
+        if (!form) {
+            return;
+        }
+
+        ensureStyles();
+
+        let container = form.querySelector('.ss-user-edit-perm');
+        if (container && container.getAttribute('data-ss-user-id') === editedUserId) {
+            return;
+        }
+
+        if (!container) {
+            container = document.createElement('div');
+            container.className = 'checkboxContainer checkboxContainer-withDescription ss-user-edit-perm';
+            container.innerHTML =
+                '<label class="ss-user-edit-label">' +
+                '  <input type="checkbox" class="ss-user-edit-checkbox" disabled />' +
+                '  <span>Allow Single Session Share links</span>' +
+                '  <span class="ss-user-edit-status ss-user-edit-status-info">Loading...</span>' +
+                '</label>' +
+                '<div class="ss-user-edit-desc">Allow this user to create temporary single-session share links directly from browse lists, item pages, and the video player.</div>';
+
+            const anchor = findUserEditorInsertionAnchor(form);
+            if (anchor.beforeNode) {
+                anchor.parent.insertBefore(container, anchor.beforeNode);
+            } else if (anchor.afterNode && anchor.afterNode.nextSibling) {
+                anchor.parent.insertBefore(container, anchor.afterNode.nextSibling);
+            } else {
+                anchor.parent.appendChild(container);
+            }
+        }
+
+        container.setAttribute('data-ss-user-id', editedUserId);
+        const checkbox = container.querySelector('.ss-user-edit-checkbox');
+        const statusEl = container.querySelector('.ss-user-edit-status');
+        const descEl = container.querySelector('.ss-user-edit-desc');
+
+        let lastSavedValue = null;
+        let saveClearTimer = null;
+
+        function setStatus(text, kind) {
+            if (saveClearTimer) {
+                clearTimeout(saveClearTimer);
+                saveClearTimer = null;
+            }
+            if (!text) {
+                statusEl.textContent = '';
+                statusEl.style.display = 'none';
+                return;
+            }
+            statusEl.textContent = text;
+            statusEl.className = 'ss-user-edit-status ss-user-edit-status-' + (kind || 'info');
+            statusEl.style.display = 'inline-block';
+        }
+
+        function persistPermission(desiredValue) {
+            if (checkbox.disabled) return;
+            setStatus('Saving...', 'info');
+            apiFetch('SingleShare/Api/Users/' + encodeURIComponent(editedUserId) + '/Permission', {
+                method: 'PUT',
+                body: JSON.stringify({ CanCreateShares: !!desiredValue })
+            }).then(function (updated) {
+                if (container.getAttribute('data-ss-user-id') !== editedUserId) return;
+                lastSavedValue = !!(updated && updated.CanCreateShares);
+                checkbox.checked = lastSavedValue;
+                setStatus('Saved', 'ok');
+                saveClearTimer = setTimeout(function () {
+                    setStatus('', 'info');
+                }, 2500);
+            }).catch(function (err) {
+                if (container.getAttribute('data-ss-user-id') !== editedUserId) return;
+                if (lastSavedValue !== null) {
+                    checkbox.checked = lastSavedValue;
+                }
+                setStatus((err && err.message) || 'Save failed', 'err');
+            });
+        }
+
+        checkbox.disabled = true;
+        setStatus('Loading...', 'info');
+
+        // Replace listener cleanly when switching between users on a reused DOM form
+        checkbox.onchange = function () {
+            persistPermission(checkbox.checked);
+        };
+
+        if (!form.getAttribute('data-ss-submit-hooked')) {
+            form.setAttribute('data-ss-submit-hooked', '1');
+            form.addEventListener('submit', function () {
+                const activeRow = form.querySelector('.ss-user-edit-perm');
+                if (!activeRow) return;
+                const activeUserId = activeRow.getAttribute('data-ss-user-id');
+                const activeCb = activeRow.querySelector('.ss-user-edit-checkbox');
+                if (!activeUserId || !activeCb || activeCb.disabled) return;
+                apiFetch('SingleShare/Api/Users/' + encodeURIComponent(activeUserId) + '/Permission', {
+                    method: 'PUT',
+                    body: JSON.stringify({ CanCreateShares: !!activeCb.checked })
+                }).catch(function () {});
+            }, true);
+        }
+
+        apiFetch('SingleShare/Api/Users/' + encodeURIComponent(editedUserId) + '/Permission', { method: 'GET' })
+            .then(function (info) {
+                if (container.getAttribute('data-ss-user-id') !== editedUserId) return;
+                if (!info) return;
+
+                lastSavedValue = !!info.CanCreateShares;
+                checkbox.checked = lastSavedValue;
+
+                if (info.IsAdministrator) {
+                    checkbox.checked = true;
+                    checkbox.disabled = true;
+                    setStatus('Admin (always allowed)', 'info');
+                    descEl.textContent = 'Administrators always have permission to create single-session share links.';
+                } else if (!info.PluginEnabled) {
+                    checkbox.disabled = true;
+                    setStatus('Plugin disabled', 'err');
+                    descEl.textContent = 'Single Session Sharing is currently disabled globally in plugin settings.';
+                } else {
+                    checkbox.disabled = false;
+                    setStatus('', 'info');
+                    descEl.textContent = 'Allow this user to create temporary single-session share links directly from browse lists, item pages, and the video player.';
+                }
+            })
+            .catch(function (err) {
+                if (container.getAttribute('data-ss-user-id') !== editedUserId) return;
+                checkbox.disabled = true;
+                setStatus((err && err.message) || 'Unavailable', 'err');
+            });
+    }
+
     function runDomScan() {
         scanScheduled = false;
-        if (!permissions || !permissions.CanCreateShares) {
+        if (!permissions) {
+            return;
+        }
+        if (permissions.IsAdministrator) {
+            injectAdminUserEditorCheckbox();
+        }
+        if (!permissions.CanCreateShares) {
             return;
         }
         if (permissions.EnableBrowseShareButtons) {
@@ -827,7 +1060,7 @@
     }
 
     function scheduleDomScan() {
-        if (scanScheduled || !permissions || !permissions.CanCreateShares) {
+        if (scanScheduled || !permissions || (!permissions.CanCreateShares && !permissions.IsAdministrator)) {
             return;
         }
         scanScheduled = true;
@@ -861,7 +1094,7 @@
                 permissionsFetchInFlight = false;
                 lastPermissionsCheckMs = Date.now();
                 permissions = perms;
-                if (!perms || !perms.CanCreateShares) {
+                if (!perms || (!perms.CanCreateShares && !perms.IsAdministrator)) {
                     removeInjectedUi();
                     return;
                 }
